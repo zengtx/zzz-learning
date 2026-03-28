@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>小 K · AI 个人助理</title>
+  <title>ZZZ · AI 个人助理</title>
   
   <!-- PWA Meta Tags -->
   <meta name="theme-color" content="#6366f1">
@@ -743,6 +743,171 @@
     background: rgba(255,255,255,0.2);
     color: white;
   }
+
+  /* Card feedback buttons */
+  .kcard-feedback {
+    display: flex;
+    gap: 8px;
+    padding: 10px 18px;
+    border-top: 1px solid var(--border);
+    background: #fafafa;
+  }
+
+  .btn-feedback {
+    flex: 1;
+    padding: 8px 0;
+    border: 1.5px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    transition: all 0.15s;
+    color: var(--text-secondary);
+  }
+
+  .btn-feedback:hover { border-color: var(--primary); color: var(--primary); }
+  .btn-feedback.active-like { border-color: var(--success); color: var(--success); background: #ecfdf5; }
+  .btn-feedback.active-skip { border-color: #9ca3af; color: #6b7280; background: #f3f4f6; }
+  .btn-feedback.active-wrong { border-color: var(--danger); color: var(--danger); background: #fef2f2; }
+
+  /* Onboarding modal */
+  .onboarding-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.5);
+    z-index: 300;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+
+  .onboarding-overlay.open { display: flex; }
+
+  .onboarding-card {
+    background: var(--surface);
+    border-radius: 24px;
+    padding: 36px 28px;
+    max-width: 420px;
+    width: 100%;
+    text-align: center;
+  }
+
+  .onboarding-card h2 {
+    font-size: 22px;
+    font-weight: 700;
+    margin-bottom: 8px;
+  }
+
+  .onboarding-card .subtitle {
+    color: var(--text-secondary);
+    font-size: 14px;
+    margin-bottom: 24px;
+  }
+
+  .interest-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+    margin-bottom: 24px;
+  }
+
+  .interest-chip {
+    padding: 8px 18px;
+    border-radius: 20px;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    border: 1.5px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    transition: all 0.15s;
+  }
+
+  .interest-chip.selected {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: white;
+  }
+
+  .difficulty-options {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    margin-bottom: 24px;
+  }
+
+  .difficulty-btn {
+    flex: 1;
+    padding: 10px 8px;
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    background: transparent;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    color: var(--text-secondary);
+    transition: all 0.15s;
+    text-align: center;
+  }
+
+  .difficulty-btn.selected {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: white;
+  }
+
+  .difficulty-btn .diff-label { display: block; font-size: 14px; }
+  .difficulty-btn .diff-desc { display: block; font-size: 11px; margin-top: 2px; font-weight: 400; opacity: 0.7; }
+
+  /* Learning profile section */
+  .profile-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 16px 0;
+  }
+
+  .stat-card {
+    background: var(--bg);
+    border-radius: 12px;
+    padding: 12px;
+    text-align: center;
+  }
+
+  .stat-card .stat-value {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--primary);
+  }
+
+  .stat-card .stat-label {
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-top: 2px;
+  }
+
+  .profile-interests {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 12px 0;
+  }
+
+  .profile-interest-tag {
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    background: var(--primary-light);
+    color: var(--primary);
+    font-weight: 500;
+  }
   </style>
 </head>
 <body>
@@ -752,8 +917,8 @@
   <div class="auth-card">
     <div class="auth-logo">
       <span class="logo-icon">🤖</span>
-      <h1>小 K</h1>
-      <p>你的 AI 个人助理</p>
+      <h1>ZZZ</h1>
+      <p>你负责醒着感受世界，AI 负责替你操心</p>
     </div>
 
     <div class="auth-tabs">
@@ -826,7 +991,7 @@
 
   <!-- Input bar -->
   <div class="input-bar">
-    <textarea id="msg-input" placeholder="和小 K 聊聊吧…" rows="1"
+    <textarea id="msg-input" placeholder="和 ZZZ 聊聊吧…" rows="1"
       oninput="autoResize(this)"
       onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage()}"></textarea>
     <button class="btn-send" id="btn-send" onclick="sendMessage()">➤</button>
@@ -837,6 +1002,24 @@
 <div class="modal-overlay" id="profile-modal" onclick="closeProfile(event)">
   <div class="modal-sheet" onclick="event.stopPropagation()">
     <div class="modal-title">个人中心</div>
+
+    <div id="profile-learning-stats" style="display:none">
+      <div class="profile-stats">
+        <div class="stat-card">
+          <div class="stat-value" id="profile-streak">0</div>
+          <div class="stat-label">🔥 连续学习天数</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="profile-topics-seen">0</div>
+          <div class="stat-label">📚 已学话题</div>
+        </div>
+      </div>
+      <div id="profile-interests-section" style="margin-bottom:16px">
+        <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px">🎯 兴趣方向</div>
+        <div class="profile-interests" id="profile-interests-list"></div>
+      </div>
+      <hr style="margin:16px 0;border:none;border-top:1px solid var(--border)">
+    </div>
 
     <div class="form-group">
       <label>昵称</label>
@@ -866,6 +1049,31 @@
   </div>
 </div>
 
+<!-- Onboarding modal -->
+<div class="onboarding-overlay" id="onboarding-modal">
+  <div class="onboarding-card">
+    <h2>👋 欢迎！</h2>
+    <p class="subtitle">选几个你感兴趣的方向，ZZZ 会为你定制学习内容</p>
+    <div class="interest-chips" id="onboarding-interests"></div>
+    <p style="font-size:13px;color:var(--text-secondary);margin-bottom:10px">选择你的水平</p>
+    <div class="difficulty-options">
+      <button class="difficulty-btn" data-diff="beginner" onclick="selectDifficulty('beginner')">
+        <span class="diff-label">🌱 入门</span>
+        <span class="diff-desc">零基础</span>
+      </button>
+      <button class="difficulty-btn selected" data-diff="intermediate" onclick="selectDifficulty('intermediate')">
+        <span class="diff-label">📖 进阶</span>
+        <span class="diff-desc">有基础</span>
+      </button>
+      <button class="difficulty-btn" data-diff="advanced" onclick="selectDifficulty('advanced')">
+        <span class="diff-label">🚀 高级</span>
+        <span class="diff-desc">很熟练</span>
+      </button>
+    </div>
+    <button class="btn-primary" onclick="completeOnboarding()" id="btn-onboarding">开始学习</button>
+  </div>
+</div>
+
 <!-- Toast -->
 <div id="toast"></div>
 
@@ -876,6 +1084,9 @@ let currentUser = null;
 let currentDate = todayKey();
 let isLoading = false;
 let allDates = [];
+let selectedInterests = new Set();
+let selectedDifficulty = 'intermediate';
+let learningProfile = null;
 
 // ===== Utils =====
 function todayKey() {
@@ -1024,6 +1235,18 @@ async function enterApp() {
   }
 
   document.getElementById('user-greeting').textContent = `Hi, ${currentUser.nickname}`;
+
+  // Load learning profile and check onboarding
+  try {
+    const { ok, data } = await api('/api/profile/learning');
+    if (ok) {
+      learningProfile = data;
+      if (!data.onboarding_done) {
+        showOnboarding();
+        return;
+      }
+    }
+  } catch(e) {}
 
   currentDate = todayKey();
   await refreshDates();
@@ -1262,6 +1485,11 @@ function renderSingleCard(card, numLabel) {
         ${t}
       </button>`).join('')}
     </div>` : ''}
+    <div class="kcard-feedback">
+      <button class="btn-feedback" onclick="sendFeedback(this, '${(card.title||'').replace(/'/g,"\\'")}', '${(card.category||'').replace(/'/g,"\\'")}', 'liked')">👍 有用</button>
+      <button class="btn-feedback" onclick="sendFeedback(this, '${(card.title||'').replace(/'/g,"\\'")}', '${(card.category||'').replace(/'/g,"\\'")}', 'skipped')">⏭ 跳过</button>
+      <button class="btn-feedback" onclick="sendFeedback(this, '${(card.title||'').replace(/'/g,"\\'")}', '${(card.category||'').replace(/'/g,"\\'")}', 'wrong')">🤔 没看懂</button>
+    </div>
   `;
 
   return el;
@@ -1421,11 +1649,38 @@ async function explore(topic) {
 }
 
 // ===== Profile =====
-function openProfile() {
+async function openProfile() {
   document.getElementById('profile-nickname').value = currentUser ? (currentUser.nickname || '') : '';
   document.getElementById('profile-old-pw').value = '';
   document.getElementById('profile-new-pw').value = '';
   document.getElementById('profile-error').textContent = '';
+
+  // Load learning profile
+  try {
+    const { ok, data } = await api('/api/profile/learning');
+    if (ok) {
+      learningProfile = data;
+      document.getElementById('profile-learning-stats').style.display = 'block';
+      document.getElementById('profile-streak').textContent = data.streak_days || 0;
+      document.getElementById('profile-topics-seen').textContent = data.topics_seen_count || 0;
+      const interestsList = document.getElementById('profile-interests-list');
+      interestsList.innerHTML = '';
+      if (data.interests && data.interests.length > 0) {
+        document.getElementById('profile-interests-section').style.display = 'block';
+        data.interests.forEach(i => {
+          const tag = document.createElement('span');
+          tag.className = 'profile-interest-tag';
+          tag.textContent = i;
+          interestsList.appendChild(tag);
+        });
+      } else {
+        document.getElementById('profile-interests-section').style.display = 'none';
+      }
+    }
+  } catch(e) {
+    document.getElementById('profile-learning-stats').style.display = 'none';
+  }
+
   document.getElementById('profile-modal').classList.add('open');
 }
 
@@ -1480,6 +1735,100 @@ function scrollToBottom() {
   requestAnimationFrame(() => {
     area.scrollTo({ top: area.scrollHeight, behavior: 'smooth' });
   });
+}
+
+// ===== Feedback =====
+async function sendFeedback(btn, title, category, action) {
+  // Toggle active state
+  const feedbackRow = btn.parentElement;
+  feedbackRow.querySelectorAll('.btn-feedback').forEach(b => b.className = 'btn-feedback');
+
+  const classMap = { liked: 'active-like', skipped: 'active-skip', wrong: 'active-wrong' };
+  btn.classList.add(classMap[action]);
+
+  try {
+    await api('/api/feedback', {
+      method: 'POST',
+      body: JSON.stringify({ title, category, action }),
+    });
+  } catch(e) {}
+}
+
+// ===== Onboarding =====
+const ONBOARDING_INTERESTS = [
+  '硬件基础', '软件概念', '网络基础', '数据与算法', 'AI 基础', '系统思维',
+  '编程语言', 'Linux', '数据库', '网络安全', '前端开发', '后端开发'
+];
+
+function showOnboarding() {
+  selectedInterests.clear();
+  selectedDifficulty = 'intermediate';
+
+  const container = document.getElementById('onboarding-interests');
+  container.innerHTML = '';
+  ONBOARDING_INTERESTS.forEach(interest => {
+    const chip = document.createElement('button');
+    chip.className = 'interest-chip';
+    chip.textContent = interest;
+    chip.onclick = () => {
+      if (selectedInterests.has(interest)) {
+        selectedInterests.delete(interest);
+        chip.classList.remove('selected');
+      } else {
+        selectedInterests.add(interest);
+        chip.classList.add('selected');
+      }
+    };
+    container.appendChild(chip);
+  });
+
+  document.querySelectorAll('.difficulty-btn').forEach(b => {
+    b.classList.toggle('selected', b.dataset.diff === 'intermediate');
+  });
+
+  document.getElementById('onboarding-modal').classList.add('open');
+}
+
+function selectDifficulty(diff) {
+  selectedDifficulty = diff;
+  document.querySelectorAll('.difficulty-btn').forEach(b => {
+    b.classList.toggle('selected', b.dataset.diff === diff);
+  });
+}
+
+async function completeOnboarding() {
+  if (selectedInterests.size === 0) {
+    toast('请至少选一个感兴趣的方向');
+    return;
+  }
+
+  const btn = document.getElementById('btn-onboarding');
+  btn.disabled = true;
+  btn.textContent = '设置中…';
+
+  try {
+    const { ok } = await api('/api/onboarding', {
+      method: 'POST',
+      body: JSON.stringify({
+        interests: Array.from(selectedInterests),
+        difficulty: selectedDifficulty,
+      }),
+    });
+
+    if (ok) {
+      document.getElementById('onboarding-modal').classList.remove('open');
+      toast('设置完成！开始你的学习之旅 🚀');
+      learningProfile = { onboarding_done: true };
+      currentDate = todayKey();
+      await refreshDates();
+      await loadDay(currentDate);
+    }
+  } catch(e) {
+    toast('设置失败，请重试');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '开始学习';
+  }
 }
 
 // ===== Boot =====
