@@ -1,5 +1,5 @@
 """
-小 K — AI 个人助理 (Flask)
+小 K — AI 个人助理 (Flask + PostgreSQL)
 多用户版本：JWT 鉴权 + bcrypt 密码 + 用户数据隔离
 """
 
@@ -17,7 +17,12 @@ from functools import wraps
 
 import bcrypt
 import jwt
+import psycopg2
+from psycopg2 import sql
+from psycopg2.extras import RealDictCursor
 from flask import Flask, jsonify, request, send_file
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 
 # ============ Logging ============
 logging.basicConfig(
@@ -46,17 +51,108 @@ PORT = 8899
 JWT_SECRET = os.environ.get('JWT_SECRET', '')
 if not JWT_SECRET:
     JWT_SECRET = secrets.token_hex(32)
-    log.info("Generated new JWT secret (set JWT_SECRET in .env to persist)")
+    # Save to .env for persistence
+    env_file = Path(__file__).parent / '.env'
+    env_content = env_file.read_text(encoding='utf-8')
+    if 'JWT_SECRET=' in env_content:
+        env_content = re.sub(r'JWT_SECRET=.*', f'JWT_SECRET={JWT_SECRET}', env_content)
+    else:
+        env_content += f'\nJWT_SECRET={JWT_SECRET}\n'
+    env_file.write_text(env_content, encoding='utf-8')
+    log.info("Generated and saved new JWT secret")
 JWT_ALGORITHM = 'HS256'
 JWT_EXPIRE_DAYS = 7      # default token expiry
 JWT_REMEMBER_DAYS = 30   # "remember me" expiry
 
-BASE_DIR = Path(__file__).parent
-DATA_DIR = BASE_DIR / 'data'
-DATA_DIR.mkdir(exist_ok=True)
-USERS_DIR = DATA_DIR / 'users'
-USERS_DIR.mkdir(exist_ok=True)
-USERS_DB = DATA_DIR / 'users.json'
+# Database config
+DB_HOST = os.environ.get('DB_HOST', 'localhost')
+DB_PORT = os.environ.get('DB_PORT', '5432')
+DB_NAME = os.environ.get('DB_NAME', 'xiaok_db')
+DB_USER = os.environ.get('DB_USER', 'xiaok')
+DB_PASSWORD = os.environ.get('DB_PASSWORD', 'xiaok_local_dev')
+
+# ============ Rate Limiter ============
+limiter = Limiter(
+    key_func=get_remote_address,
+    app=app,
+    default_limits=["60 per minute"],
+    storage_uri="memory://"
+)
+
+
+def get_db_connection():
+    """Create a database connection"""
+    return psycopg2.connect(
+        host=DB_HOST,
+        port=DB_PORT,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASSWORD
+    )
+
+
+def init_db():
+    """Initialize database tables"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    
+    # Create users table
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id VARCHAR(32) PRIMARY KEY,
+            username VARCHAR(50) UNIQUE NOT NULL,
+            nickname VARCHAR(50) NOT NULL,
+            password_hash TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+    """)
+    
+    # Create learning_state table
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS learning_state (
+            user_id VARCHAR(32) PRIMARY KEY REFERENCES users(id),
+            total_days INTEGER NOT NULL DEFAULT 0,
+            current_category_index INTEGER NOT NULL DEFAULT 0,
+            completed_topics JSONB NOT NULL DEFAULT '[]',
+            history JSONB NOT NULL DEFAULT '[]',
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+    """)
+    
+    # Create conversations table
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS conversations (
+            id SERIAL PRIMARY KEY,
+            user_id VARCHAR(32) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            date_key VARCHAR(10) NOT NULL,
+            pushed BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+    """)
+    
+    # Create index for conversations
+    cur.execute("""
+        CREATE INDEX IF NOT EXISTS idx_conv_user_date ON conversations(user_id, date_key);
+    """)
+    
+    # Create messages table
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS messages (
+            id SERIAL PRIMARY KEY,
+            conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            role VARCHAR(20) NOT NULL,
+            content TEXT NOT NULL,
+            is_push BOOLEAN NOT NULL DEFAULT FALSE,
+            is_explore BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+    """)
+    
+    conn.commit()
+    cur.close()
+    conn.close()
+    log.info("Database initialized successfully")
+
 
 # ============ Learning Path ============
 LEARNING_PATH = {
@@ -118,21 +214,28 @@ SYSTEM_PROMPT = """你是"小 K"，一个 AI 个人助理。你当前的主要�
 系统会在每次对话时附上用户的学习进度，请根据进度调整内容难度和方向。但这些信息仅供参考，不要在回复中主动提及进度相关内容。"""
 
 
+# ============ Utility Functions ============
+
+def html_escape(text):
+    """Escape HTML characters to prevent XSS"""
+    if not isinstance(text, str):
+        return text
+    return (text
+            .replace('&', '&amp;')
+            .replace('<', '&lt;')
+            .replace('>', '&gt;')
+            .replace('"', '&quot;')
+            .replace("'", '&#x27;'))
+
+
+def sanitize_input(text, max_length=10000):
+    """Sanitize user input: strip and limit length"""
+    if not isinstance(text, str):
+        return ''
+    return text.strip()[:max_length]
+
+
 # ============ User Management ============
-
-def load_users_db():
-    """Load users database"""
-    if USERS_DB.exists():
-        try:
-            return json.loads(USERS_DB.read_text(encoding='utf-8'))
-        except (json.JSONDecodeError, IOError):
-            pass
-    return {}
-
-
-def save_users_db(db):
-    USERS_DB.write_text(json.dumps(db, ensure_ascii=False, indent=2), encoding='utf-8')
-
 
 def validate_username(username):
     """Username: 2-20 chars, alphanumeric + underscore"""
@@ -175,51 +278,55 @@ def create_user(username, password, nickname=None):
     if not ok:
         return False, err
 
-    db = load_users_db()
-
+    conn = get_db_connection()
+    cur = conn.cursor()
+    
     # Check uniqueness (case-insensitive)
-    for uid, u in db.items():
-        if u['username'].lower() == username.lower():
-            return False, "用户名已被注册"
+    cur.execute("SELECT id FROM users WHERE LOWER(username) = LOWER(%s)", (username,))
+    if cur.fetchone():
+        cur.close()
+        conn.close()
+        return False, "用户名已被注册"
 
     user_id = f"u_{secrets.token_hex(8)}"
     hashed = hash_password(password)
+    nickname = nickname or username
 
-    db[user_id] = {
-        'username': username,
-        'nickname': nickname or username,
-        'password_hash': hashed,
-        'created_at': datetime.now(timezone.utc).isoformat(),
-    }
-
-    # Create user data directory
-    user_dir = USERS_DIR / user_id
-    user_dir.mkdir(exist_ok=True)
-    (user_dir / 'conversations').mkdir(exist_ok=True)
-
-    save_users_db(db)
+    cur.execute(
+        "INSERT INTO users (id, username, nickname, password_hash) VALUES (%s, %s, %s, %s)",
+        (user_id, username, nickname, hashed)
+    )
+    
+    # Create learning state
+    cur.execute(
+        "INSERT INTO learning_state (user_id, total_days, current_category_index, completed_topics, history) VALUES (%s, 0, 0, '[]', '[]')",
+        (user_id,)
+    )
+    
+    conn.commit()
+    cur.close()
+    conn.close()
     log.info("User created: %s (%s)", username, user_id)
     return True, user_id
 
 
 def authenticate_user(username, password):
     """Authenticate user. Returns (user_id, user_info) or (None, error_msg)"""
-    db = load_users_db()
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    cur.execute("SELECT id, username, nickname, password_hash, created_at FROM users WHERE LOWER(username) = LOWER(%s)", (username,))
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
 
-    target_uid = None
-    for uid, u in db.items():
-        if u['username'].lower() == username.lower():
-            target_uid = uid
-            break
-
-    if not target_uid:
+    if not row:
         return None, "用户名或密码错误"
 
-    user_info = db[target_uid]
-    if not check_password(password, user_info['password_hash']):
+    if not check_password(password, row['password_hash']):
         return None, "用户名或密码错误"
 
-    return target_uid, user_info
+    return row['id'], dict(row)
 
 
 def generate_token(user_id, remember=False):
@@ -266,27 +373,53 @@ def login_required(f):
 
 # ============ User Data Management ============
 
-def get_user_dir(user_id):
-    """Get user's data directory"""
-    d = USERS_DIR / user_id
-    d.mkdir(exist_ok=True)
-    (d / 'conversations').mkdir(exist_ok=True)
-    return d
-
-
 def load_state(user_id):
-    state_file = get_user_dir(user_id) / 'learning-state.json'
-    if state_file.exists():
-        try:
-            return json.loads(state_file.read_text(encoding='utf-8'))
-        except (json.JSONDecodeError, IOError):
-            pass
+    """Load user's learning state from database"""
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    cur.execute(
+        "SELECT total_days, current_category_index, completed_topics, history FROM learning_state WHERE user_id = %s",
+        (user_id,)
+    )
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+    
+    if row:
+        return {
+            "total_days": row['total_days'],
+            "current_category_index": row['current_category_index'],
+            "completed_topics": row['completed_topics'] if isinstance(row['completed_topics'], list) else json.loads(row['completed_topics']),
+            "history": row['history'] if isinstance(row['history'], list) else json.loads(row['history']),
+        }
     return {"completed_topics": [], "current_category_index": 0, "history": [], "total_days": 0}
 
 
 def save_state(user_id, state):
-    state_file = get_user_dir(user_id) / 'learning-state.json'
-    state_file.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
+    """Save user's learning state to database"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    
+    cur.execute("""
+        UPDATE learning_state 
+        SET total_days = %s, 
+            current_category_index = %s, 
+            completed_topics = %s, 
+            history = %s, 
+            updated_at = NOW()
+        WHERE user_id = %s
+    """, (
+        state.get('total_days', 0),
+        state.get('current_category_index', 0),
+        json.dumps(state.get('completed_topics', []), ensure_ascii=False),
+        json.dumps(state.get('history', []), ensure_ascii=False),
+        user_id
+    ))
+    
+    conn.commit()
+    cur.close()
+    conn.close()
 
 
 def get_today_key():
@@ -294,29 +427,124 @@ def get_today_key():
 
 
 def load_conversation(user_id, date_key=None):
+    """Load conversation for a specific date"""
     if date_key is None:
         date_key = get_today_key()
-    conv_file = get_user_dir(user_id) / 'conversations' / f'{date_key}.json'
-    if conv_file.exists():
-        try:
-            return json.loads(conv_file.read_text(encoding='utf-8'))
-        except (json.JSONDecodeError, IOError):
-            pass
-    return {"date": date_key, "messages": [], "pushed": False}
+    
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    # Find conversation
+    cur.execute(
+        "SELECT id, pushed FROM conversations WHERE user_id = %s AND date_key = %s",
+        (user_id, date_key)
+    )
+    conv_row = cur.fetchone()
+    
+    if not conv_row:
+        cur.close()
+        conn.close()
+        return {"date": date_key, "messages": [], "pushed": False}
+    
+    conv_id = conv_row['id']
+    pushed = conv_row['pushed']
+    
+    # Get messages
+    cur.execute(
+        "SELECT role, content, is_push, is_explore FROM messages WHERE conversation_id = %s ORDER BY id",
+        (conv_id,)
+    )
+    messages = []
+    for row in cur.fetchall():
+        msg = {
+            "role": row['role'],
+            "content": row['content'],
+        }
+        if row['is_push']:
+            msg['is_push'] = True
+        if row['is_explore']:
+            msg['is_explore'] = True
+        messages.append(msg)
+    
+    cur.close()
+    conn.close()
+    
+    return {
+        "date": date_key,
+        "messages": messages,
+        "pushed": pushed
+    }
 
 
 def save_conversation(user_id, conv, date_key=None):
+    """Save conversation (append to existing or create new)"""
     if date_key is None:
         date_key = conv.get("date", get_today_key())
-    conv_file = get_user_dir(user_id) / 'conversations' / f'{date_key}.json'
-    conv_file.write_text(json.dumps(conv, ensure_ascii=False, indent=2), encoding='utf-8')
+    
+    conn = get_db_connection()
+    cur = conn.cursor()
+    
+    # Find or create conversation
+    cur.execute(
+        "SELECT id FROM conversations WHERE user_id = %s AND date_key = %s",
+        (user_id, date_key)
+    )
+    row = cur.fetchone()
+    
+    if row:
+        conv_id = row[0]
+    else:
+        cur.execute(
+            "INSERT INTO conversations (user_id, date_key, pushed) VALUES (%s, %s, %s) RETURNING id",
+            (user_id, date_key, conv.get("pushed", False))
+        )
+        conv_id = cur.fetchone()[0]
+    
+    # Get existing message count
+    cur.execute("SELECT COUNT(*) FROM messages WHERE conversation_id = %s", (conv_id,))
+    existing_count = cur.fetchone()[0]
+    
+    # Get new messages (existing_count onwards)
+    new_messages = conv.get("messages", [])[existing_count:]
+    
+    for msg in new_messages:
+        cur.execute(
+            """INSERT INTO messages (conversation_id, role, content, is_push, is_explore) 
+               VALUES (%s, %s, %s, %s, %s)""",
+            (
+                conv_id,
+                msg.get("role", "user"),
+                msg.get("content", ""),
+                msg.get("is_push", False),
+                msg.get("is_explore", False)
+            )
+        )
+    
+    # Update pushed flag
+    if conv.get("pushed"):
+        cur.execute(
+            "UPDATE conversations SET pushed = TRUE WHERE id = %s",
+            (conv_id,)
+        )
+    
+    conn.commit()
+    cur.close()
+    conn.close()
 
 
 def get_all_dates(user_id):
-    conv_dir = get_user_dir(user_id) / 'conversations'
-    dates = []
-    for f in sorted(conv_dir.glob('*.json'), reverse=True):
-        dates.append(f.stem)
+    """Get all dates with conversations"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    
+    cur.execute(
+        "SELECT date_key FROM conversations WHERE user_id = %s ORDER BY date_key DESC",
+        (user_id,)
+    )
+    dates = [row[0] for row in cur.fetchall()]
+    
+    cur.close()
+    conn.close()
     return dates
 
 
@@ -465,32 +693,56 @@ def chat_with_context(user_message, conversation, state):
     return ai_response, related_topics
 
 
-# ============ Public Routes (no auth) ============
+# ============ Security Headers ============
 
 @app.after_request
-def add_cors(response):
+def add_security_headers(response):
+    """Add security headers"""
+    # CSP: 只允许同源脚本和样式，禁用内联脚本
+    # 开发环境使用 '*'，生产环境需要修改为具体域名
+    # response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';"
+    
+    # CORS: 开发环境允许所有源，生产环境只允许需要的 origin
     response.headers['Access-Control-Allow-Origin'] = '*'
     response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, OPTIONS'
     response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
     return response
 
 
+# ============ Public Routes (no auth) ============
+
 @app.route('/')
 def index():
-    return send_file(BASE_DIR / 'index.html')
+    return send_file(Path(__file__).parent / 'index.html')
 
 
 @app.route('/api/health')
 def api_health():
-    return jsonify({"status": "ok", "time": datetime.now(timezone.utc).isoformat()})
+    # Check database connection
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT 1")
+        cur.close()
+        conn.close()
+        db_status = "ok"
+    except Exception as e:
+        db_status = f"error: {str(e)}"
+    
+    return jsonify({
+        "status": "ok", 
+        "time": datetime.now(timezone.utc).isoformat(),
+        "db": db_status
+    })
 
 
 @app.route('/api/register', methods=['POST'])
+@limiter.limit("10 per minute")
 def api_register():
     body = request.get_json(force=True)
-    username = (body.get('username') or '').strip()
-    password = (body.get('password') or '').strip()
-    nickname = (body.get('nickname') or '').strip() or None
+    username = sanitize_input(body.get('username', ''), 50)
+    password = sanitize_input(body.get('password', ''), 50)
+    nickname = sanitize_input(body.get('nickname', ''), 50) or None
 
     if not username or not password:
         return jsonify({"error": "用户名和密码不能为空"}), 400
@@ -501,24 +753,24 @@ def api_register():
 
     # Auto-login after registration
     token = generate_token(result)
-    db = load_users_db()
-    user_info = db[result]
+    user_id, user_info = authenticate_user(username, password)
 
     return jsonify({
         "token": token,
         "user": {
-            "id": result,
-            "username": user_info['username'],
-            "nickname": user_info['nickname'],
+            "id": user_id,
+            "username": html_escape(user_info['username']),
+            "nickname": html_escape(user_info['nickname']),
         },
     })
 
 
 @app.route('/api/login', methods=['POST'])
+@limiter.limit("10 per minute")
 def api_login():
     body = request.get_json(force=True)
-    username = (body.get('username') or '').strip()
-    password = (body.get('password') or '').strip()
+    username = sanitize_input(body.get('username', ''), 50)
+    password = sanitize_input(body.get('password', ''), 50)
     remember = body.get('remember', False)
 
     if not username or not password:
@@ -535,8 +787,8 @@ def api_login():
         "token": token,
         "user": {
             "id": user_id,
-            "username": user_info_or_err['username'],
-            "nickname": user_info_or_err['nickname'],
+            "username": html_escape(user_info_or_err['username']),
+            "nickname": html_escape(user_info_or_err['nickname']),
         },
     })
 
@@ -546,13 +798,29 @@ def api_login():
 @app.route('/api/profile')
 @login_required
 def api_profile():
-    db = load_users_db()
-    user_info = db.get(request.user_id, {})
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    cur.execute(
+        "SELECT id, username, nickname, created_at FROM users WHERE id = %s",
+        (request.user_id,)
+    )
+    user_info = cur.fetchone()
+    cur.close()
+    conn.close()
+    
+    if user_info:
+        return jsonify({
+            "id": user_info['id'],
+            "username": html_escape(user_info['username']),
+            "nickname": html_escape(user_info['nickname']),
+            "created_at": user_info['created_at'].isoformat() if user_info['created_at'] else '',
+        })
     return jsonify({
         "id": request.user_id,
-        "username": user_info.get('username', ''),
-        "nickname": user_info.get('nickname', ''),
-        "created_at": user_info.get('created_at', ''),
+        "username": "",
+        "nickname": "",
+        "created_at": "",
     })
 
 
@@ -560,15 +828,22 @@ def api_profile():
 @login_required
 def api_update_profile():
     body = request.get_json(force=True)
-    nickname = (body.get('nickname') or '').strip()
+    nickname = sanitize_input(body.get('nickname', ''), 30)
 
     if not nickname or len(nickname) > 30:
         return jsonify({"error": "昵称不能为空且不超过 30 个字符"}), 400
 
-    db = load_users_db()
-    if request.user_id in db:
-        db[request.user_id]['nickname'] = nickname
-        save_users_db(db)
+    conn = get_db_connection()
+    cur = conn.cursor()
+    
+    cur.execute(
+        "UPDATE users SET nickname = %s WHERE id = %s",
+        (nickname, request.user_id)
+    )
+    
+    conn.commit()
+    cur.close()
+    conn.close()
 
     return jsonify({"message": "昵称已更新"})
 
@@ -577,8 +852,8 @@ def api_update_profile():
 @login_required
 def api_change_password():
     body = request.get_json(force=True)
-    old_password = (body.get('old_password') or '').strip()
-    new_password = (body.get('new_password') or '').strip()
+    old_password = sanitize_input(body.get('old_password', ''), 50)
+    new_password = sanitize_input(body.get('new_password', ''), 50)
 
     if not old_password or not new_password:
         return jsonify({"error": "旧密码和新密码不能为空"}), 400
@@ -587,14 +862,26 @@ def api_change_password():
     if not ok:
         return jsonify({"error": err}), 400
 
-    db = load_users_db()
-    user_info = db.get(request.user_id, {})
-    if not check_password(old_password, user_info.get('password_hash', '')):
+    conn = get_db_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    
+    cur.execute("SELECT password_hash FROM users WHERE id = %s", (request.user_id,))
+    row = cur.fetchone()
+    
+    if not row or not check_password(old_password, row['password_hash']):
+        cur.close()
+        conn.close()
         return jsonify({"error": "旧密码错误"}), 400
 
-    db[request.user_id]['password_hash'] = hash_password(new_password)
-    save_users_db(db)
-    log.info("User %s changed password", user_info.get('username'))
+    cur.execute(
+        "UPDATE users SET password_hash = %s WHERE id = %s",
+        (hash_password(new_password), request.user_id)
+    )
+    
+    conn.commit()
+    cur.close()
+    conn.close()
+    log.info("User %s changed password", request.user_id)
 
     return jsonify({"message": "密码已修改"})
 
@@ -615,16 +902,18 @@ def api_dates():
 @login_required
 def api_conversation():
     date = request.args.get('date', get_today_key())
+    date = sanitize_input(date, 10)
     return jsonify(load_conversation(request.user_id, date))
 
 
 @app.route('/api/chat', methods=['POST'])
 @login_required
+@limiter.limit("30 per minute")
 def api_chat():
     uid = request.user_id
     body = request.get_json(force=True)
-    user_msg = body.get('message', '').strip()
-    date_key = body.get('date', get_today_key())
+    user_msg = sanitize_input(body.get('message', ''), 5000)
+    date_key = sanitize_input(body.get('date', get_today_key()), 10)
 
     if not user_msg:
         return jsonify({"error": "Empty message"}), 400
@@ -650,6 +939,7 @@ def api_chat():
 
 @app.route('/api/push', methods=['POST'])
 @login_required
+@limiter.limit("5 per day")
 def api_push():
     uid = request.user_id
     log.info("POST /api/push [%s]", uid)
@@ -715,6 +1005,7 @@ def api_push():
 @login_required
 def api_explore(topic):
     uid = request.user_id
+    topic = sanitize_input(topic, 200)
     state = load_state(uid)
     conv = load_conversation(uid)
 
@@ -769,6 +1060,8 @@ def api_explore(topic):
     return jsonify(data)
 
 
+# ============ Error Handlers ============
+
 @app.errorhandler(404)
 def not_found(e):
     return jsonify({"error": "Not found"}), 404
@@ -776,14 +1069,24 @@ def not_found(e):
 
 @app.errorhandler(500)
 def server_error(e):
-    return jsonify({"error": str(e)}), 500
+    log.error("Internal server error: %s", str(e))
+    return jsonify({"error": "服务器内部错误"}), 500
+
+
+@app.errorhandler(429)
+def rate_limit_exceeded(e):
+    return jsonify({"error": "请求过于频繁，请稍后再试", "code": "rate_limit_exceeded"}), 429
 
 
 # ============ Main ============
 
 if __name__ == "__main__":
+    # Initialize database
+    init_db()
+    
     print("=" * 50)
-    print("  小 K — AI 个人助理")
+    print("  小 K — AI 个人助理 (v2)")
+    print(f"  PostgreSQL: {DB_HOST}:{DB_PORT}/{DB_NAME}")
     print(f"  {datetime.now().strftime('%Y-%m-%d %H:%M')}")
     print(f"  http://localhost:{PORT}")
     print("=" * 50)

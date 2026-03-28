@@ -4,6 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>小 K · AI 个人助理</title>
+  
+  <!-- PWA Meta Tags -->
+  <meta name="theme-color" content="#6366f1">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="小K">
+  <link rel="apple-touch-icon" href="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgMTAyNCAxMDI0IiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHN0eWxlPSJiYWNrZ3JvdW5kOiAjNjM2NmYxOyBib3JkZXItcmFkaXVzOiAyMCU7Ij48cmVjdCB3aWR0aD0iMTAyNCIgaGVpZ2h0PSIxMDI0IiBmaWxsPSIjNjM2NmYxIiByeD0iMjAlIi8+PHRleHQgeD0iNTEyIiB5PSI1NjAiIGZvbnQtZmFtaWx5PSJBcmlhbCwgc2Fucy1zZXJpZiIgZm9udC1zaXplPSIzMjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiNmZmYiPuKftoI8L3RleHQ+PC9zdmc+">
+  
+  <!-- Manifest -->
+  <link rel="manifest" href="data:application/json;base64,ewogICJuYW1lIjogIuWwj+KcgCBBSSDku47kurrlnqHmnIgiLAogICJzaG9ydF9uYW1lIjogIuWwj+KciCIsCiAgImRlc2NyaXB0aW9uIjogIuS9oOWwj+KcgCBBSSDku47kurrlnqHmnIgsIOW/q+adpee7hOe7hOaWh+ato+WIsCIsCiAgInN0YXJ0X3VybCI6ICIvIiwKICAiZGlzcGxheSI6ICJzdGFuZGFsb25lIiwKICAiYmFja2dyb3VuZF9jb2xvciI6ICIjZjBmMmY1IiwKICAidGhlbWVfY29sb3IiOiAiIzYzNjZmMSIsCiAgIm9yaWVudGF0aW9uIjogInBvcnRyYWl0LXByaW1hcnkiLAogICJpY29ucyI6IFsKICAgIHsKICAgICAgInNyYyI6ICJkYXRhOmltYWdlL3N2Zyt4bWw7YmFzZTY0LFBITjJaeUI0Yld4dWN6MGlhSFIwY0RvdkwzZDNkeTUzTXk1dmNtY3ZNakF3TUN5emRtY2lJSEJ5WlhObGNuWmxRWE53WldOMFVtRjBhVzg5SW5oTmFXNVpUV2x1SUcxbFpYUWlJSFpwWlhkQ2IzZzlJakFnTUNBek5UQWdNelV3SWo0S0lDQWdJRHh6ZEhsc1pUNDhMMmMrQ2lBZ0lDQThMM04yWno0PSIsCiAgICAgICJzaXplcyI6ICJhbnkiLAogICAgICAidHlwZSI6ICJpbWFnZS9zdmcreG1sIiwKICAgICAgInB1cnBvc2UiOiAiYW55IG1hc2thYmxlIgogICAgfQogIF0KfQ==">
   <style>
     /* ===== Reset ===== */
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -682,11 +692,57 @@
         background: #e5e7eb;
       }
       #app-page {
-        max-width: 640px;
-        margin: 0 auto;
-        box-shadow: 0 0 60px rgba(0,0,0,0.12);
-      }
+      max-width: 640px;
+      margin: 0 auto;
+      box-shadow: 0 0 60px rgba(0,0,0,0.12);
     }
+  }
+
+  /* Markdown in messages */
+  .msg-bubble pre.md-code-block {
+    background: #1e1e2e;
+    color: #cdd6f4;
+    border-radius: 8px;
+    padding: 12px 14px;
+    overflow-x: auto;
+    margin: 8px 0;
+    font-size: 13px;
+    line-height: 1.5;
+    font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+  }
+
+  .msg-bubble code.md-inline-code {
+    background: rgba(99, 102, 241, 0.15);
+    color: var(--primary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 13px;
+    font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+  }
+
+  .msg-bubble ul {
+    margin: 6px 0;
+    padding-left: 20px;
+  }
+
+  .msg-bubble li {
+    margin: 4px 0;
+  }
+
+  .msg-bubble h2, .msg-bubble h3, .msg-bubble h4 {
+    margin: 10px 0 6px;
+    font-weight: 700;
+  }
+
+  /* Dark code blocks for user messages */
+  .msg-row.user .msg-bubble pre.md-code-block {
+    background: rgba(255,255,255,0.15);
+    color: white;
+  }
+  .msg-row.user .msg-bubble code.md-inline-code {
+    background: rgba(255,255,255,0.2);
+    color: white;
+  }
   </style>
 </head>
 <body>
@@ -1071,6 +1127,37 @@ function renderConversation(conv, date) {
   scrollToBottom();
 }
 
+function renderMD(text) {
+  let html = text
+    // 转义 HTML
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    // 代码块 ```lang\n...\n```
+    .replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
+      return '<pre class="md-code-block"><code>' + code.trim() + '</code></pre>';
+    })
+    // 行内代码 `code`
+    .replace(/`([^`]+)`/g, '<code class="md-inline-code">$1</code>')
+    // 粗体 **text**
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    // 斜体 *text*
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    // 标题 ### 
+    .replace(/^### (.+)$/gm, '<h4>$1</h4>')
+    .replace(/^## (.+)$/gm, '<h3>$1</h3>')
+    .replace(/^# (.+)$/gm, '<h2>$1</h2>')
+    // 无序列表
+    .replace(/^[*-] (.+)$/gm, '<li>$1</li>')
+    // 换行
+    .replace(/\n/g, '<br>');
+  // 包裹连续 li
+  html = html.replace(/((?:<li>.*?<\/li><br>?)+)/g, '<ul>$1</ul>');
+  html = html.replace(/<br><\/li>/g, '</li>');
+  html = html.replace(/<br><ul>/g, '<ul>');
+  return html;
+}
+
 function renderBubble(role, content) {
   const row = document.createElement('div');
   row.className = `msg-row ${role}`;
@@ -1084,7 +1171,7 @@ function renderBubble(role, content) {
 
   const bubble = document.createElement('div');
   bubble.className = 'msg-bubble';
-  bubble.innerHTML = content.replace(/\n/g, '<br>');
+  bubble.innerHTML = renderMD(content);
   row.appendChild(bubble);
 
   return row;
@@ -1139,7 +1226,7 @@ function renderSingleCard(card, numLabel) {
         <span class="kcard-num">${numLabel}</span>
       </div>
       <div class="kcard-title">${card.title || ''}</div>
-      <div class="kcard-summary">${card.summary || ''}</div>
+      <div class="kcard-summary">${renderMD(card.summary || '')}</div>
     </div>
     <button class="kcard-toggle" onclick="toggleDetail(this)">展开详情 ▾</button>
     <div class="kcard-detail">
@@ -1148,7 +1235,7 @@ function renderSingleCard(card, numLabel) {
           <div class="detail-icon">💡</div>
           <div>
             <div class="detail-label">生活类比</div>
-            <div class="detail-text">${detail.analogy}</div>
+            <div class="detail-text">${renderMD(detail.analogy)}</div>
           </div>
         </div>` : ''}
       ${detail.example ? `
@@ -1156,7 +1243,7 @@ function renderSingleCard(card, numLabel) {
           <div class="detail-icon">🔧</div>
           <div>
             <div class="detail-label">实际例子</div>
-            <div class="detail-text">${detail.example}</div>
+            <div class="detail-text">${renderMD(detail.example)}</div>
           </div>
         </div>` : ''}
       ${detail.deep_dive ? `
@@ -1164,7 +1251,7 @@ function renderSingleCard(card, numLabel) {
           <div class="detail-icon">🔍</div>
           <div>
             <div class="detail-label">深入理解</div>
-            <div class="detail-text">${detail.deep_dive}</div>
+            <div class="detail-text">${renderMD(detail.deep_dive)}</div>
           </div>
         </div>` : ''}
     </div>
@@ -1410,6 +1497,43 @@ function scrollToBottom() {
   }
   showAuth();
 })();
+</script>
+
+<!-- Service Worker (inline registration via Blob) -->
+<script>
+if ('serviceWorker' in navigator) {
+  const swCode = `
+    const CACHE_NAME = 'xiaok-v1';
+    const CACHE_URLS = ['/'];
+
+    self.addEventListener('install', e => {
+      e.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(CACHE_URLS)));
+      self.skipWaiting();
+    });
+    
+    self.addEventListener('activate', e => {
+      e.waitUntil(caches.keys().then(keys => 
+        Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
+      ));
+      self.clients.claim();
+    });
+    
+    self.addEventListener('fetch', e => {
+      if (e.request.method !== 'GET') return;
+      e.respondWith(
+        caches.match(e.request).then(r => r || fetch(e.request).then(resp => {
+          if (resp.ok && resp.type === 'basic') {
+            const clone = resp.clone();
+            caches.open(CACHE_NAME).then(c => c.put(e.request, clone));
+          }
+          return resp;
+        }).catch(() => caches.match('/')))
+      );
+    });
+  `;
+  const blob = new Blob([swCode], { type: 'application/javascript' });
+  navigator.serviceWorker.register(URL.createObjectURL(blob)).catch(() => {});
+}
 </script>
 </body>
 </html>
