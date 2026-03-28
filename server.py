@@ -1085,7 +1085,7 @@ if __name__ == "__main__":
     init_db()
     
     print("=" * 50)
-    print("  小 K — AI 个人助理 (v2)")
+    print("  ZZZ — AI 个人助理 (v2)")
     print(f"  PostgreSQL: {DB_HOST}:{DB_PORT}/{DB_NAME}")
     print(f"  {datetime.now().strftime('%Y-%m-%d %H:%M')}")
     print(f"  http://localhost:{PORT}")
