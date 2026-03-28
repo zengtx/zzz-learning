@@ -5,12 +5,12 @@ ZZZ — AI 个人助理 (Flask + PostgreSQL)
 
 import json
 import os
-import uuid
 import time
 import logging
 import logging.handlers
 import re
 import secrets
+import random
 import requests as http_requests
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -19,9 +19,8 @@ from functools import wraps
 import bcrypt
 import jwt
 import psycopg2
-from psycopg2 import sql
 from psycopg2.extras import RealDictCursor
-from flask import Flask, jsonify, request, send_file
+from flask import Flask, jsonify, request, send_file, make_response
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 
@@ -63,6 +62,7 @@ except ImportError:
 
 # ============ App Setup ============
 app = Flask(__name__)
+app.config['MAX_CONTENT_LENGTH'] = 1 * 1024 * 1024  # 1MB max request body
 app.before_request(log_request)
 START_TIME = time.time()
 
@@ -148,7 +148,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS user_profile (
             user_id VARCHAR(32) PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
             interests JSONB NOT NULL DEFAULT '[]',
-            difficulty VARCHAR(10) NOT NULL DEFAULT 'intermediate',
+            difficulty VARCHAR(20) NOT NULL DEFAULT 'intermediate',
             weaknesses JSONB NOT NULL DEFAULT '[]',
             streak_days INTEGER NOT NULL DEFAULT 0,
             last_active_date DATE,
@@ -512,7 +512,7 @@ def load_conversation(user_id, date_key=None):
     
     # Get messages
     cur.execute(
-        "SELECT role, content, is_push, is_explore FROM messages WHERE conversation_id = %s ORDER BY id",
+        "SELECT role, content, is_push, is_explore, tags FROM messages WHERE conversation_id = %s ORDER BY id",
         (conv_id,)
     )
     messages = []
@@ -525,6 +525,13 @@ def load_conversation(user_id, date_key=None):
             msg['is_push'] = True
         if row['is_explore']:
             msg['is_explore'] = True
+        # Detect quick card from tags
+        try:
+            tags = row['tags'] if isinstance(row['tags'], dict) else json.loads(row['tags']) if row['tags'] else None
+            if tags and tags.get('is_quick_card'):
+                msg['is_quick_card'] = True
+        except (json.JSONDecodeError, TypeError):
+            pass
         messages.append(msg)
     
     cur.close()
@@ -569,15 +576,19 @@ def save_conversation(user_id, conv, date_key=None):
     new_messages = conv.get("messages", [])[existing_count:]
     
     for msg in new_messages:
+        tags = None
+        if msg.get("is_quick_card"):
+            tags = json.dumps({"is_quick_card": True})
         cur.execute(
-            """INSERT INTO messages (conversation_id, role, content, is_push, is_explore) 
-               VALUES (%s, %s, %s, %s, %s)""",
+            """INSERT INTO messages (conversation_id, role, content, is_push, is_explore, tags) 
+               VALUES (%s, %s, %s, %s, %s, %s)""",
             (
                 conv_id,
                 msg.get("role", "user"),
                 msg.get("content", ""),
                 msg.get("is_push", False),
-                msg.get("is_explore", False)
+                msg.get("is_explore", False),
+                tags
             )
         )
     
@@ -666,8 +677,6 @@ def save_profile(user_id, profile):
     feedback = profile.get('feedback', {"liked": [], "skipped": [], "wrong": []})
     if isinstance(feedback, dict):
         feedback = json.dumps(feedback, ensure_ascii=False)
-    elif isinstance(feedback, str):
-        pass
 
     cur.execute("""
         UPDATE user_profile SET
@@ -700,18 +709,26 @@ def save_profile(user_id, profile):
     conn.close()
 
 
-def update_streak(user_id):
-    """Update user's learning streak. Call when user interacts."""
-    profile = ensure_profile(user_id)
+def update_streak(user_id, profile=None):
+    """Update user's learning streak. Call when user interacts.
+    
+    If profile dict is passed, modify it in-place and return streak value
+    (caller is responsible for saving). Otherwise, load, update, and save.
+    """
+    caller_will_save = profile is not None
+    if profile is None:
+        profile = ensure_profile(user_id)
     today = datetime.now().strftime('%Y-%m-%d')
     last_active = profile.get('last_active_date')
 
     if last_active:
         if isinstance(last_active, str):
-            last_dt = datetime.strptime(last_active, '%Y-%m-%d')
+            last_dt = datetime.strptime(last_active, '%Y-%m-%d').date()
+        elif isinstance(last_active, datetime):
+            last_dt = last_active.date()
         else:
-            last_dt = last_active
-        days_diff = (datetime.now() - last_dt).days
+            last_dt = last_active  # already a date object
+        days_diff = (datetime.now().date() - last_dt).days
         if days_diff == 1:
             profile['streak_days'] = profile.get('streak_days', 0) + 1
         elif days_diff > 1:
@@ -721,7 +738,8 @@ def update_streak(user_id):
         profile['streak_days'] = 1
 
     profile['last_active_date'] = today
-    save_profile(user_id, profile)
+    if not caller_will_save:
+        save_profile(user_id, profile)
     return profile['streak_days']
 
 
@@ -966,7 +984,6 @@ def recommend_topics(user_id, state, count=3):
                 score *= 0.5
 
             # Explore bonus (0.1): random factor for novelty
-            import random
             score += random.uniform(0, 1) * 0.1
 
             candidates.append({
@@ -1005,12 +1022,6 @@ def generate_personalized_push(user_id, state):
     total_days = state.get('total_days', 0)
 
     # Build focus area from top recommendation
-    if recommendations:
-        focus_cat = recommendations[0]['category']
-        focus_topic = recommendations[0]['topic']
-    else:
-        focus_cat, focus_topic, _ = get_current_focus(state)
-
     user_prompt = f"""请为用户生成今日的 3 张知识卡片推送。
 
 ## 用户画像
@@ -1378,7 +1389,11 @@ def api_openapi():
 
 @app.route('/')
 def index():
-    return send_file(Path(__file__).parent / 'index.html')
+    resp = make_response(send_file(Path(__file__).parent / 'index.html'))
+    resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    resp.headers['Pragma'] = 'no-cache'
+    resp.headers['Expires'] = '0'
+    return resp
 
 
 @app.route('/api/health')
@@ -1392,7 +1407,8 @@ def api_health():
         conn.close()
         db_status = "ok"
     except Exception as e:
-        db_status = f"error: {str(e)}"
+        log.error("Health check DB error: %s", e)
+        db_status = "error"
 
     uptime = time.time() - START_TIME
     hours, remainder = divmod(int(uptime), 3600)
@@ -1422,16 +1438,15 @@ def api_register():
     if not success:
         return jsonify({"error": result}), 400
 
-    # Auto-login after registration
+    # Auto-login after registration (no need to call authenticate_user again)
     token = generate_token(result)
-    user_id, user_info = authenticate_user(username, password)
 
     return jsonify({
         "token": token,
         "user": {
-            "id": user_id,
-            "username": html_escape(user_info['username']),
-            "nickname": html_escape(user_info['nickname']),
+            "id": result,
+            "username": html_escape(username),
+            "nickname": html_escape(nickname or username),
         },
     })
 
@@ -1688,7 +1703,7 @@ def api_push():
                     profile['interests'] = interests
 
         profile['topics_seen'] = topics_seen
-        profile['streak_days'] = update_streak(uid)
+        profile['streak_days'] = update_streak(uid, profile)
         save_profile(uid, profile)
 
         cat, _, _ = get_current_focus(state)
@@ -1776,6 +1791,102 @@ def api_explore(topic):
     return jsonify(data)
 
 
+@app.route('/api/quick-card', methods=['POST'])
+@login_required
+@limiter.limit("20 per minute")
+def api_quick_card():
+    """Generate a single knowledge card on demand. No daily limit, uses recommendation engine."""
+    uid = request.user_id
+    log.info("POST /api/quick-card [%s]", uid)
+    state = load_state(uid)
+    profile = ensure_profile(uid)
+
+    # Use recommendation engine to pick a topic, fallback to current focus
+    if profile.get('onboarding_done', False) and profile.get('interests'):
+        recs = recommend_topics(uid, state, count=1)
+        if recs:
+            topic = recs[0]['topic']
+            category = recs[0]['category']
+        else:
+            category, topic, _ = get_current_focus(state)
+    else:
+        category, topic, _ = get_current_focus(state)
+
+    recent_titles = [h["title"] for h in state.get("history", [])][-10:]
+
+    user_prompt = f"""请为用户生成 1 张知识卡片。
+
+## 用户画像
+- 兴趣方向：{', '.join(profile.get('interests', [])) or '待探索'}
+- 偏好难度：{profile.get('difficulty', 'intermediate')}
+- 已学过的：{', '.join(recent_titles) if recent_titles else '无'}
+
+## 建议主题
+- 分类：{category}
+- 主题：{topic}
+
+## 要求
+- 按上面的 JSON 格式输出，type 为 "daily_push"，cards 数组只有 1 张
+- 优先围绕建议主题，可以适当调整措辞
+- 卡片要有 analogy、example 和 deep_dive
+- deep_dive 是比 summary 更深入但不会太长的内容，200字左右
+- related 字段提供 2-3 个关联话题供用户延伸探索
+- 根据用户偏好难度调整内容深度
+- 避免与已学过的内容重复"""
+
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": user_prompt},
+    ]
+
+    raw = call_ai(messages, temperature=0.8, max_tokens=2000)
+
+    try:
+        if "```json" in raw:
+            raw = raw.split("```json")[1].split("```")[0].strip()
+        elif "```" in raw:
+            raw = raw.split("```")[1].split("```")[0].strip()
+        data = json.loads(raw)
+    except (json.JSONDecodeError, AttributeError):
+        data = {"type": "daily_push", "cards": [], "raw": raw}
+
+    # Update learning state (but don't mark as daily push)
+    cards = data.get("cards", [])
+    if cards:
+        card = cards[0]
+        state["history"].append({
+            "date": get_today_key(),
+            "category": card.get("category", category),
+            "title": card.get("title", ""),
+            "summary": card.get("summary", ""),
+            "detail": card.get("detail", {}),
+        })
+        if len(state["history"]) > 270:
+            state["history"] = state["history"][-270:]
+
+        # Update topics_seen
+        topics_seen = profile.get('topics_seen', [])
+        if card.get("title") and card["title"] not in topics_seen:
+            topics_seen.append(card["title"])
+        profile['topics_seen'] = topics_seen
+
+        # Update streak
+        profile['streak_days'] = update_streak(uid, profile)
+        save_profile(uid, profile)
+        save_state(uid, state)
+
+        # Save to conversation as a non-push card
+        conv = load_conversation(uid)
+        conv["messages"].append({
+            "role": "assistant",
+            "content": json.dumps(data, ensure_ascii=False),
+            "is_quick_card": True,
+        })
+        save_conversation(uid, conv)
+
+    return jsonify({"card": data})
+
+
 @app.route('/api/feedback', methods=['POST'])
 @login_required
 def api_feedback():
@@ -1791,8 +1902,6 @@ def api_feedback():
 
     profile = ensure_profile(uid)
     feedback = profile.get('feedback', {"liked": [], "skipped": [], "wrong": []})
-    if isinstance(feedback, str):
-        feedback = json.loads(feedback)
 
     # Add to feedback list (avoid duplicates, keep last 50)
     if card_title not in feedback[action]:
@@ -1832,7 +1941,7 @@ def api_learning_profile():
     """Get user's learning profile (interests, streak, etc.)"""
     uid = request.user_id
     profile = ensure_profile(uid)
-    return jsonify({
+    resp = jsonify({
         "interests": profile.get('interests', []),
         "difficulty": profile.get('difficulty', 'intermediate'),
         "weaknesses": profile.get('weaknesses', []),
@@ -1847,6 +1956,11 @@ def api_learning_profile():
             "wrong": len(profile.get('feedback', {}).get('wrong', [])),
         }
     })
+    # Force no-cache for this dynamic endpoint
+    resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    resp.headers['Pragma'] = 'no-cache'
+    resp.headers['Expires'] = '0'
+    return resp
 
 
 @app.route('/api/onboarding', methods=['POST'])
@@ -1888,7 +2002,8 @@ def not_found(e):
 
 @app.errorhandler(500)
 def server_error(e):
-    log.error("Internal server error: %s", str(e))
+    import traceback as tb
+    log.error("Internal server error: %s\n%s", str(e), tb.format_exc())
     return jsonify({"error": "服务器内部错误"}), 500
 
 

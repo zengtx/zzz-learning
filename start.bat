@@ -1,9 +1,9 @@
 @echo off
 chcp 65001 >nul 2>&1
-title Little K - AI Knowledge Assistant
+title ZZZ - AI Personal Assistant
 
 echo ==================================================
-echo   Little K - AI Knowledge Assistant
+echo   ZZZ - AI Personal Assistant
 echo   Starting server...
 echo ==================================================
 echo.
