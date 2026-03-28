@@ -2,13 +2,22 @@
 __pycache__/
 *.pyc
 *.pyo
+*.egg-info/
+dist/
+build/
 
 # Environment
 .env
+.env.*
 venv/
 
 # User data (generated at runtime)
 data/
+
+# Deploy temp files
+_deploy*.py
+_debug*.py
+_fix*.py
 
 # IDE
 .vscode/
@@ -21,3 +30,6 @@ data/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Backup
+backup/

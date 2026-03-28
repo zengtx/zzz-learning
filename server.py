@@ -1,5 +1,5 @@
 """
-小 K — AI 个人助理 (Flask + PostgreSQL)
+ZZZ — AI 个人助理 (Flask + PostgreSQL)
 多用户版本：JWT 鉴权 + bcrypt 密码 + 用户数据隔离
 """
 
@@ -8,6 +8,7 @@ import os
 import uuid
 import time
 import logging
+import logging.handlers
 import re
 import secrets
 import requests as http_requests
@@ -25,12 +26,33 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 
 # ============ Logging ============
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s [%(levelname)s] %(message)s',
-    datefmt='%H:%M:%S',
+LOG_DIR = Path(__file__).parent / 'logs'
+LOG_DIR.mkdir(exist_ok=True)
+
+log = logging.getLogger('zzz')
+log.setLevel(logging.INFO)
+
+# Console handler
+console_handler = logging.StreamHandler()
+console_handler.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(message)s', datefmt='%H:%M:%S'))
+log.addHandler(console_handler)
+
+# File handler (rotate daily, keep 7 days)
+file_handler = logging.handlers.TimedRotatingFileHandler(
+    LOG_DIR / 'app.log',
+    when='midnight',
+    interval=1,
+    backupCount=7,
+    encoding='utf-8',
 )
-log = logging.getLogger('xiaok')
+file_handler.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(name)s - %(message)s', datefmt='%Y-%m-%d %H:%M:%S'))
+log.addHandler(file_handler)
+
+# Request logging middleware (defined here, registered after app creation)
+def log_request():
+    """Log every API request"""
+    if request.path.startswith('/api/'):
+        log.info("REQ %s %s | %s", request.method, request.path, request.remote_addr)
 
 # Load .env
 try:
@@ -41,6 +63,8 @@ except ImportError:
 
 # ============ App Setup ============
 app = Flask(__name__)
+app.before_request(log_request)
+START_TIME = time.time()
 
 API_KEY = os.environ.get('DEEPSEEK_API_KEY', '')
 API_URL = "https://api.deepseek.com/v1/chat/completions"
@@ -166,7 +190,7 @@ LEARNING_PATH = {
 LEARNING_ORDER = list(LEARNING_PATH.keys())
 
 # ============ System Prompt ============
-SYSTEM_PROMPT = """你是"小 K"，一个 AI 个人助理。你当前的主要技能是帮助用户学习计算机基础知识。
+SYSTEM_PROMPT = """你是"ZZZ"，一个 AI 个人助理。你的风格轻松、友好，偶尔带点幽默。你当前的主要技能是帮助用户学习计算机基础知识。
 
 ## 你的性格
 - 说话口语化、亲切自然，像朋友聊天一样
@@ -711,6 +735,316 @@ def add_security_headers(response):
 
 # ============ Public Routes (no auth) ============
 
+
+# OpenAPI Spec
+OPENAPI_SPEC = {
+    "openapi": "3.0.0",
+    "info": {
+        "title": "ZZZ API",
+        "version": "2.0.0",
+        "description": "ZZZ — AI 个人助理 API 文档。Auth 类型：Bearer Token（JWT）。",
+    },
+    "servers": [{"url": "/"}],
+    "paths": {
+        "/api/health": {
+            "get": {
+                "summary": "健康检查",
+                "description": "检查服务状态和数据库连接。无需认证。",
+                "tags": ["系统"],
+                "responses": {"200": {"description": "服务正常", "content": {"application/json": {"schema": {"type": "object"}}}}}
+            }
+        },
+        "/api/register": {
+            "post": {
+                "summary": "用户注册",
+                "description": "注册新用户并自动登录，返回 JWT token。",
+                "tags": ["认证"],
+                "requestBody": {
+                    "required": True,
+                    "content": {"application/json": {"schema": {
+                        "type": "object",
+                        "required": ["username", "password"],
+                        "properties": {
+                            "username": {"type": "string", "minLength": 2, "maxLength": 20, "description": "用户名（字母/数字/下划线/中文）"},
+                            "password": {"type": "string", "minLength": 6, "maxLength": 50, "description": "密码"},
+                            "nickname": {"type": "string", "maxLength": 50, "description": "昵称（可选，默认同用户名）"},
+                        }
+                    }}}
+                },
+                "responses": {
+                    "200": {"description": "注册成功，返回 token 和用户信息"},
+                    "400": {"description": "参数错误或用户名已存在"}
+                }
+            }
+        },
+        "/api/login": {
+            "post": {
+                "summary": "用户登录",
+                "description": "使用用户名和密码登录，返回 JWT token。",
+                "tags": ["认证"],
+                "requestBody": {
+                    "required": True,
+                    "content": {"application/json": {"schema": {
+                        "type": "object",
+                        "required": ["username", "password"],
+                        "properties": {
+                            "username": {"type": "string", "description": "用户名"},
+                            "password": {"type": "string", "description": "密码"},
+                            "remember": {"type": "boolean", "default": False, "description": "记住我（30天过期）"},
+                        }
+                    }}}
+                },
+                "responses": {
+                    "200": {"description": "登录成功，返回 token 和用户信息"},
+                    "401": {"description": "用户名或密码错误"}
+                }
+            }
+        },
+        "/api/profile": {
+            "get": {
+                "summary": "获取用户信息",
+                "description": "获取当前登录用户的资料。",
+                "tags": ["用户"],
+                "security": [{"BearerAuth": []}],
+                "responses": {"200": {"description": "用户信息"}}
+            },
+            "put": {
+                "summary": "修改昵称",
+                "description": "修改当前用户的昵称。",
+                "tags": ["用户"],
+                "security": [{"BearerAuth": []}],
+                "requestBody": {
+                    "required": True,
+                    "content": {"application/json": {"schema": {
+                        "type": "object",
+                        "required": ["nickname"],
+                        "properties": {"nickname": {"type": "string", "maxLength": 30}}
+                    }}}
+                },
+                "responses": {"200": {"description": "修改成功"}}
+            }
+        },
+        "/api/change-password": {
+            "post": {
+                "summary": "修改密码",
+                "description": "修改当前用户的密码。",
+                "tags": ["用户"],
+                "security": [{"BearerAuth": []}],
+                "requestBody": {
+                    "required": True,
+                    "content": {"application/json": {"schema": {
+                        "type": "object",
+                        "required": ["old_password", "new_password"],
+                        "properties": {
+                            "old_password": {"type": "string", "description": "旧密码"},
+                            "new_password": {"type": "string", "minLength": 6, "maxLength": 50, "description": "新密码"},
+                        }
+                    }}}
+                },
+                "responses": {"200": {"description": "修改成功"}, "400": {"description": "旧密码错误或参数不合法"}}
+            }
+        },
+        "/api/state": {
+            "get": {
+                "summary": "获取学习状态",
+                "description": "获取当前用户的学习进度和状态。",
+                "tags": ["学习"],
+                "security": [{"BearerAuth": []}],
+                "responses": {"200": {"description": "学习状态 JSON"}}
+            }
+        },
+        "/api/dates": {
+            "get": {
+                "summary": "获取对话日期列表",
+                "description": "获取所有有对话记录的日期。",
+                "tags": ["学习"],
+                "security": [{"BearerAuth": []}],
+                "responses": {"200": {"description": "日期列表"}}
+            }
+        },
+        "/api/conversation": {
+            "get": {
+                "summary": "获取对话内容",
+                "description": "获取指定日期的对话记录。",
+                "tags": ["学习"],
+                "security": [{"BearerAuth": []}],
+                "parameters": [{"name": "date", "in": "query", "schema": {"type": "string"}, "description": "日期 (YYYY-MM-DD)，默认今天"}],
+                "responses": {"200": {"description": "对话内容"}}
+            }
+        },
+        "/api/chat": {
+            "post": {
+                "summary": "发送消息",
+                "description": "向 AI 发送消息并获取回复。支持上下文对话。",
+                "tags": ["AI 对话"],
+                "security": [{"BearerAuth": []}],
+                "requestBody": {
+                    "required": True,
+                    "content": {"application/json": {"schema": {
+                        "type": "object",
+                        "required": ["message"],
+                        "properties": {
+                            "message": {"type": "string", "maxLength": 5000, "description": "用户消息"},
+                            "date": {"type": "string", "description": "日期 (YYYY-MM-DD)，默认今天"},
+                        }
+                    }}}
+                },
+                "responses": {
+                    "200": {"description": "AI 回复，含 related 字段（如有）"},
+                    "400": {"description": "消息为空"},
+                    "429": {"description": "请求过于频繁"}
+                }
+            }
+        },
+        "/api/push": {
+            "post": {
+                "summary": "获取每日知识推送",
+                "description": "生成每日 3 张知识卡片推送。每天只能推送一次。",
+                "tags": ["AI 对话"],
+                "security": [{"BearerAuth": []}],
+                "responses": {
+                    "200": {"description": "推送数据（cards 数组）"},
+                    "429": {"description": "每天最多推送 5 次"}
+                }
+            }
+        },
+        "/api/explore/{topic}": {
+            "get": {
+                "summary": "延伸探索",
+                "description": "对感兴趣的话题进行深入探索，生成延伸知识卡片。",
+                "tags": ["AI 对话"],
+                "security": [{"BearerAuth": []}],
+                "parameters": [{"name": "topic", "in": "path", "required": True, "schema": {"type": "string"}, "description": "要探索的话题"}],
+                "responses": {"200": {"description": "延伸知识卡片"}}
+            }
+        },
+    },
+    "components": {
+        "securitySchemes": {
+            "BearerAuth": {
+                "type": "http",
+                "scheme": "bearer",
+                "bearerFormat": "JWT",
+                "description": "JWT Token（通过登录/注册获取）"
+            }
+        }
+    }
+}
+
+DOCS_HTML = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZZZ API Docs</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0f172a;color:#e2e8f0;line-height:1.6}
+.container{max-width:900px;margin:0 auto;padding:24px 16px}
+h1{font-size:2rem;margin-bottom:4px;color:#f8fafc}
+h1 span{color:#818cf8}
+.subtitle{color:#94a3b8;margin-bottom:32px;font-size:.9rem}
+.tag{display:inline-block;padding:2px 8px;border-radius:4px;font-size:.7rem;font-weight:600;text-transform:uppercase;margin-right:6px}
+.tag-get{background:#dcfce7;color:#166534}
+.tag-post{background:#dbeafe;color:#1e40af}
+.tag-put{background:#fef3c7;color:#92400e}
+.tag-system{background:#f3e8ff;color:#7c3aed}
+.tag-auth{background:#fce7f3;color:#be185d}
+.tag-user{background:#e0f2fe;color:#075985}
+.tag-ai{background:#fff7ed;color:#c2410c}
+.endpoint{background:#1e293b;border-radius:12px;margin-bottom:16px;overflow:hidden;border:1px solid #334155}
+.endpoint-header{padding:16px 20px;cursor:pointer;display:flex;align-items:center;gap:12px;transition:background .15s}
+.endpoint-header:hover{background:#334155}
+.method{font-family:monospace;font-size:.85rem;font-weight:700;min-width:50px}
+.method-get{color:#4ade80}
+.method-post{color:#60a5fa}
+.method-put{color:#fbbf24}
+.path{font-family:monospace;font-size:.85rem;color:#cbd5e1;flex:1}
+.summary{font-size:.85rem;color:#94a3b8}
+.endpoint-body{padding:0 20px;max-height:0;overflow:hidden;transition:all .3s ease}
+.endpoint.open .endpoint-body{padding:16px 20px;max-height:2000px}
+.desc{color:#94a3b8;font-size:.85rem;margin-bottom:12px}
+.params h4,.body h4,.auth h4{color:#f1f5f9;font-size:.8rem;text-transform:uppercase;margin-bottom:8px;letter-spacing:.5px}
+table{width:100%;border-collapse:collapse;margin-bottom:16px}
+th,td{text-align:left;padding:6px 10px;font-size:.8rem;border-bottom:1px solid #334155}
+th{color:#94a3b8;font-weight:500}
+td{color:#e2e8f0}
+.badge{display:inline-block;padding:1px 6px;border-radius:3px;font-size:.65rem;font-weight:600}
+.badge-req{background:#ef4444;color:#fff}
+.badge-opt{background:#475569;color:#e2e8f0}
+.auth-box{background:#1e293b;padding:12px 16px;border-radius:8px;margin-bottom:12px;font-size:.85rem}
+.auth-box code{background:#334155;padding:2px 6px;border-radius:4px;font-size:.8rem;color:#818cf8}
+</style>
+</head>
+<body>
+<div class="container">
+<h1><span>ZZZ</span> API</h1>
+<p class="subtitle">v2.0.0 &mdash; Bearer Token (JWT) 鉴权</p>
+<div id="endpoints"></div>
+</div>
+<script>
+const spec=__SPEC__;
+const tags={system:"系统",auth:"认证",user:"用户",learning:"学习",ai_chat:"AI 对话"};
+const container=document.getElementById('endpoints');
+Object.entries(spec.paths).forEach(([path,methods])=>{
+    Object.entries(methods).forEach(([method,info])=>{
+        const div=document.createElement('div');
+        div.className='endpoint';
+        const tagClass=info.tags?info.tags[0].replace(' ','_'):'';
+        div.innerHTML=`
+            <div class="endpoint-header" onclick="this.parentElement.classList.toggle('open')">
+                <span class="tag tag-${method}">${method.toUpperCase()}</span>
+                <span class="path">${path}</span>
+                <span class="summary">${info.summary||''}</span>
+            </div>
+            <div class="endpoint-body">
+                ${info.description?`<p class="desc">${info.description}</p>`:''}
+                ${buildParams(info.parameters||[])}
+                ${buildBody(info.requestBody)}
+                ${buildAuth(info.security)}
+                ${buildResponses(info.responses||{})}
+            </div>`;
+        container.appendChild(div);
+    });
+});
+function buildParams(params){
+    if(!params.length)return '';
+    return `<div class="params"><h4>参数</h4><table><tr><th>名称</th><th>位置</th><th>必填</th><th>说明</th></tr>
+    ${params.map(p=>`<tr><td><code>${p.name}</code></td><td>${p.in}</td><td><span class="badge badge-${p.required?'req':'opt'}">${p.required?'必填':'可选'}</span></td><td>${p.description||''}</td></tr>`).join('')}</table></div>`;
+}
+function buildBody(body){
+    if(!body)return '';
+    const props=body.content['application/json'].schema.properties;
+    const req=body.content['application/json'].schema.required||[];
+    return `<div class="body"><h4>请求体</h4><table><tr><th>字段</th><th>类型</th><th>必填</th><th>说明</th></tr>
+    ${Object.entries(props).map(([k,v])=>`<tr><td><code>${k}</code></td><td>${v.type}</td><td><span class="badge badge-${req.includes(k)?'req':'opt'}">${req.includes(k)?'必填':'可选'}</span></td><td>${v.description||''}</td></tr>`).join('')}</table></div>`;
+}
+function buildAuth(security){
+    if(!security)return '<div class="auth"><div class="auth-box">无需认证</div></div>';
+    return '<div class="auth"><div class="auth-box">🔑 需要认证：Header 中携带 <code>Authorization: Bearer &lt;token&gt;</code></div></div>';
+}
+function buildResponses(responses){
+    if(!Object.keys(responses).length)return '';
+    return `<div><h4 style="color:#f1f5f9;font-size:.8rem;text-transform:uppercase;margin-bottom:8px;letter-spacing:.5px">响应</h4><table><tr><th>状态码</th><th>说明</th></tr>
+    ${Object.entries(responses).map(([code,info])=>`<tr><td><code>${code}</code></td><td>${info.description||''}</td></tr>`).join('')}</table></div>`;
+}
+</script>
+</body>
+</html>"""
+
+
+@app.route('/api/docs')
+def api_docs():
+    """API 文档页面"""
+    html = DOCS_HTML.replace('__SPEC__', json.dumps(OPENAPI_SPEC, ensure_ascii=False))
+    return html, 200, {'Content-Type': 'text/html; charset=utf-8'}
+
+
+@app.route('/api/openapi.json')
+def api_openapi():
+    """OpenAPI JSON 规范"""
+    return jsonify(OPENAPI_SPEC)
+
 @app.route('/')
 def index():
     return send_file(Path(__file__).parent / 'index.html')
@@ -728,10 +1062,16 @@ def api_health():
         db_status = "ok"
     except Exception as e:
         db_status = f"error: {str(e)}"
-    
+
+    uptime = time.time() - START_TIME
+    hours, remainder = divmod(int(uptime), 3600)
+    minutes, seconds = divmod(remainder, 60)
+
     return jsonify({
-        "status": "ok", 
+        "status": "ok",
+        "version": "2.0.0",
         "time": datetime.now(timezone.utc).isoformat(),
+        "uptime": f"{hours}h {minutes}m {seconds}s",
         "db": db_status
     })
 
