@@ -1,0 +1,1415 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>小 K · AI 个人助理</title>
+  <style>
+    /* ===== Reset ===== */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background: #f0f2f5;
+      color: #1a1a2e;
+    }
+
+    /* ===== Colors ===== */
+    :root {
+      --primary: #6366f1;
+      --primary-dark: #4f46e5;
+      --primary-light: #e0e7ff;
+      --surface: #ffffff;
+      --bg: #f0f2f5;
+      --text: #1a1a2e;
+      --text-secondary: #6b7280;
+      --border: #e5e7eb;
+      --danger: #ef4444;
+      --success: #10b981;
+      --radius: 16px;
+      --shadow: 0 4px 24px rgba(0,0,0,0.10);
+    }
+
+    /* ===== Auth Page ===== */
+    #auth-page {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      padding: 24px 16px;
+      padding-bottom: env(safe-area-inset-bottom, 24px);
+    }
+
+    .auth-card {
+      background: var(--surface);
+      border-radius: 24px;
+      padding: 40px 32px;
+      width: 100%;
+      max-width: 400px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.20);
+    }
+
+    .auth-logo {
+      text-align: center;
+      margin-bottom: 32px;
+    }
+
+    .auth-logo .logo-icon {
+      font-size: 48px;
+      display: block;
+      margin-bottom: 8px;
+    }
+
+    .auth-logo h1 {
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .auth-logo p {
+      font-size: 14px;
+      color: var(--text-secondary);
+      margin-top: 4px;
+    }
+
+    .auth-tabs {
+      display: flex;
+      border-bottom: 2px solid var(--border);
+      margin-bottom: 28px;
+    }
+
+    .auth-tab {
+      flex: 1;
+      text-align: center;
+      padding: 10px 0;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: color 0.2s;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -2px;
+    }
+
+    .auth-tab.active {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+    }
+
+    .form-group {
+      margin-bottom: 16px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+
+    .form-group input {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      font-size: 15px;
+      color: var(--text);
+      outline: none;
+      transition: border-color 0.2s;
+      background: #fafafa;
+    }
+
+    .form-group input:focus {
+      border-color: var(--primary);
+      background: #fff;
+    }
+
+    .remember-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+
+    .remember-row input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--primary);
+    }
+
+    .remember-row label {
+      font-size: 14px;
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 14px;
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      color: white;
+      border: none;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+
+    .btn-primary:hover { opacity: 0.92; }
+    .btn-primary:active { transform: scale(0.98); }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .auth-error {
+      color: var(--danger);
+      font-size: 13px;
+      margin-top: 12px;
+      text-align: center;
+      min-height: 18px;
+    }
+
+    /* ===== Main App ===== */
+    #app-page {
+      display: none;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    /* Top bar */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      padding-top: max(12px, env(safe-area-inset-top));
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .top-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .top-bar-logo {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--primary);
+    }
+
+    .top-bar-user {
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .top-bar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-icon {
+      width: 36px;
+      height: 36px;
+      border: none;
+      border-radius: 10px;
+      background: var(--bg);
+      cursor: pointer;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s;
+      color: var(--text-secondary);
+    }
+
+    .btn-icon:hover { background: var(--border); }
+
+    /* Date nav */
+    .date-nav {
+      display: flex;
+      gap: 6px;
+      padding: 10px 16px;
+      overflow-x: auto;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      scrollbar-width: none;
+    }
+
+    .date-nav::-webkit-scrollbar { display: none; }
+
+    .date-chip {
+      flex-shrink: 0;
+      padding: 5px 14px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      border: 1.5px solid var(--border);
+      color: var(--text-secondary);
+      background: transparent;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+
+    .date-chip.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: white;
+    }
+
+    /* Chat area */
+    .chat-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      scrollbar-width: thin;
+      scrollbar-color: #e5e7eb transparent;
+    }
+
+    .chat-area::-webkit-scrollbar { width: 4px; }
+    .chat-area::-webkit-scrollbar-thumb { background: #e5e7eb; border-radius: 2px; }
+
+    /* Push cards */
+    .push-container {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .push-header {
+      text-align: center;
+      padding: 12px;
+    }
+
+    .push-header p {
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .kcard {
+      background: var(--surface);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .kcard-top {
+      padding: 18px 18px 14px;
+    }
+
+    .kcard-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .kcard-category {
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      color: white;
+      padding: 3px 12px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .kcard-num {
+      font-size: 12px;
+      color: #c4c4c4;
+    }
+
+    .kcard-title {
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.4;
+      margin-bottom: 6px;
+    }
+
+    .kcard-summary {
+      font-size: 14px;
+      color: var(--text-secondary);
+      line-height: 1.6;
+    }
+
+    .kcard-toggle {
+      width: 100%;
+      padding: 10px 18px;
+      background: #fafafa;
+      border: none;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--primary);
+      cursor: pointer;
+      text-align: center;
+      font-weight: 500;
+      transition: background 0.15s;
+    }
+
+    .kcard-toggle:hover { background: var(--primary-light); }
+
+    .kcard-detail {
+      display: none;
+      padding: 14px 18px;
+      border-top: 1px solid var(--border);
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .kcard-detail.open { display: flex; }
+
+    .detail-block {
+      display: flex;
+      gap: 10px;
+      padding: 12px;
+      border-radius: 10px;
+    }
+
+    .detail-block.analogy { background: #fff8e1; }
+    .detail-block.example { background: #e8f5e9; }
+    .detail-block.deep-dive { background: #e3f2fd; }
+
+    .detail-icon { font-size: 20px; flex-shrink: 0; }
+
+    .detail-label {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 4px;
+    }
+
+    .detail-text {
+      font-size: 14px;
+      color: #374151;
+      line-height: 1.7;
+    }
+
+    .kcard-related {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .related-label {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .tag {
+      background: #f3f4f6;
+      color: var(--primary);
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      border: none;
+      transition: background 0.15s;
+    }
+
+    .tag:hover { background: var(--primary-light); }
+
+    /* Chat messages */
+    .msg-row {
+      display: flex;
+      gap: 10px;
+      max-width: 100%;
+    }
+
+    .msg-row.user { justify-content: flex-end; }
+    .msg-row.assistant { justify-content: flex-start; }
+
+    .msg-avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      flex-shrink: 0;
+      align-self: flex-end;
+    }
+
+    .msg-bubble {
+      max-width: min(72%, 480px);
+      padding: 12px 16px;
+      border-radius: 16px;
+      font-size: 15px;
+      line-height: 1.65;
+      word-break: break-word;
+    }
+
+    .msg-row.user .msg-bubble {
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      color: white;
+      border-bottom-right-radius: 4px;
+    }
+
+    .msg-row.assistant .msg-bubble {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow);
+      border-bottom-left-radius: 4px;
+    }
+
+    .related-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    /* Empty state */
+    .empty-state {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 48px 24px;
+      color: var(--text-secondary);
+    }
+
+    .empty-state .es-icon { font-size: 56px; margin-bottom: 16px; }
+    .empty-state h2 { font-size: 20px; font-weight: 700; margin-bottom: 8px; color: var(--text); }
+    .empty-state p { font-size: 14px; line-height: 1.6; }
+
+    .btn-push {
+      margin-top: 24px;
+      padding: 14px 32px;
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      color: white;
+      border: none;
+      border-radius: 14px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+
+    .btn-push:hover { opacity: 0.92; }
+    .btn-push:active { transform: scale(0.98); }
+    .btn-push:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    /* Loading dots */
+    .loading-dots {
+      display: flex;
+      gap: 4px;
+      padding: 4px 0;
+    }
+
+    .loading-dots span {
+      width: 8px;
+      height: 8px;
+      background: var(--primary);
+      border-radius: 50%;
+      animation: dot-bounce 1.2s infinite;
+    }
+
+    .loading-dots span:nth-child(2) { animation-delay: 0.2s; }
+    .loading-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+    @keyframes dot-bounce {
+      0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
+      40% { transform: scale(1); opacity: 1; }
+    }
+
+    /* Input bar */
+    .input-bar {
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+      padding: 12px 16px;
+      padding-bottom: max(12px, env(safe-area-inset-bottom));
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .input-bar textarea {
+      flex: 1;
+      padding: 10px 14px;
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      font-size: 15px;
+      font-family: inherit;
+      resize: none;
+      outline: none;
+      line-height: 1.5;
+      min-height: 44px;
+      max-height: 120px;
+      overflow-y: auto;
+      transition: border-color 0.2s;
+      color: var(--text);
+      background: #fafafa;
+    }
+
+    .input-bar textarea:focus {
+      border-color: var(--primary);
+      background: #fff;
+    }
+
+    .btn-send {
+      width: 44px;
+      height: 44px;
+      border: none;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      color: white;
+      font-size: 18px;
+      cursor: pointer;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+
+    .btn-send:hover { opacity: 0.9; }
+    .btn-send:active { transform: scale(0.95); }
+    .btn-send:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      bottom: max(80px, calc(80px + env(safe-area-inset-bottom)));
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: rgba(26,26,46,0.9);
+      color: white;
+      padding: 10px 20px;
+      border-radius: 24px;
+      font-size: 14px;
+      pointer-events: none;
+      opacity: 0;
+      transition: all 0.3s;
+      z-index: 1000;
+      white-space: nowrap;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Profile modal */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.4);
+      z-index: 200;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .modal-overlay.open { display: flex; }
+
+    .modal-sheet {
+      background: var(--surface);
+      border-radius: 24px 24px 0 0;
+      padding: 24px;
+      padding-bottom: max(24px, env(safe-area-inset-bottom));
+      width: 100%;
+      max-width: 480px;
+    }
+
+    .modal-title {
+      font-size: 18px;
+      font-weight: 700;
+      margin-bottom: 20px;
+    }
+
+    .modal-btn-row {
+      display: flex;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .btn-outline {
+      flex: 1;
+      padding: 12px;
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      background: transparent;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--text);
+      transition: background 0.15s;
+    }
+
+    .btn-outline:hover { background: var(--bg); }
+
+    .btn-danger {
+      flex: 1;
+      padding: 12px;
+      background: #fff1f1;
+      border: 1.5px solid #fecaca;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--danger);
+      transition: background 0.15s;
+    }
+
+    .btn-danger:hover { background: #fee2e2; }
+
+    /* Desktop: center the app in a 640px column, still full-height flex */
+    @media (min-width: 640px) {
+      body {
+        background: #e5e7eb;
+      }
+      #app-page {
+        max-width: 640px;
+        margin: 0 auto;
+        box-shadow: 0 0 60px rgba(0,0,0,0.12);
+      }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ====== Auth Page ====== -->
+<div id="auth-page">
+  <div class="auth-card">
+    <div class="auth-logo">
+      <span class="logo-icon">🤖</span>
+      <h1>小 K</h1>
+      <p>你的 AI 个人助理</p>
+    </div>
+
+    <div class="auth-tabs">
+      <div class="auth-tab active" id="tab-login" onclick="switchTab('login')">登录</div>
+      <div class="auth-tab" id="tab-register" onclick="switchTab('register')">注册</div>
+    </div>
+
+    <!-- Login form -->
+    <div id="form-login">
+      <div class="form-group">
+        <label>用户名</label>
+        <input type="text" id="login-username" placeholder="请输入用户名" autocomplete="username"
+               onkeydown="if(event.key==='Enter') document.getElementById('login-password').focus()">
+      </div>
+      <div class="form-group">
+        <label>密码</label>
+        <input type="password" id="login-password" placeholder="请输入密码" autocomplete="current-password"
+               onkeydown="if(event.key==='Enter') doLogin()">
+      </div>
+      <div class="remember-row">
+        <input type="checkbox" id="login-remember">
+        <label for="login-remember">30 天免登录</label>
+      </div>
+      <button class="btn-primary" onclick="doLogin()" id="btn-login">登录</button>
+      <div class="auth-error" id="login-error"></div>
+    </div>
+
+    <!-- Register form -->
+    <div id="form-register" style="display:none">
+      <div class="form-group">
+        <label>用户名 <span style="color:#9ca3af;font-weight:400">（字母/数字/中文，2-20位）</span></label>
+        <input type="text" id="reg-username" placeholder="请设置用户名" autocomplete="username"
+               onkeydown="if(event.key==='Enter') document.getElementById('reg-password').focus()">
+      </div>
+      <div class="form-group">
+        <label>密码 <span style="color:#9ca3af;font-weight:400">（至少6位）</span></label>
+        <input type="password" id="reg-password" placeholder="请设置密码" autocomplete="new-password"
+               onkeydown="if(event.key==='Enter') document.getElementById('reg-nickname').focus()">
+      </div>
+      <div class="form-group">
+        <label>昵称 <span style="color:#9ca3af;font-weight:400">（可选，不填则同用户名）</span></label>
+        <input type="text" id="reg-nickname" placeholder="请输入昵称"
+               onkeydown="if(event.key==='Enter') doRegister()">
+      </div>
+      <button class="btn-primary" onclick="doRegister()" id="btn-register">注册</button>
+      <div class="auth-error" id="register-error"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ====== App Page ====== -->
+<div id="app-page">
+  <!-- Top bar -->
+  <div class="top-bar">
+    <div class="top-bar-left">
+      <span class="top-bar-logo">🤖 小 K</span>
+      <span class="top-bar-user" id="user-greeting"></span>
+    </div>
+    <div class="top-bar-right">
+      <button class="btn-icon" onclick="openProfile()" title="个人中心">👤</button>
+      <button class="btn-icon" onclick="doLogout()" title="退出登录">🚪</button>
+    </div>
+  </div>
+
+  <!-- Date nav -->
+  <div class="date-nav" id="date-nav"></div>
+
+  <!-- Chat area -->
+  <div class="chat-area" id="chat-area"></div>
+
+  <!-- Input bar -->
+  <div class="input-bar">
+    <textarea id="msg-input" placeholder="和小 K 聊聊吧…" rows="1"
+      oninput="autoResize(this)"
+      onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage()}"></textarea>
+    <button class="btn-send" id="btn-send" onclick="sendMessage()">➤</button>
+  </div>
+</div>
+
+<!-- Profile modal -->
+<div class="modal-overlay" id="profile-modal" onclick="closeProfile(event)">
+  <div class="modal-sheet" onclick="event.stopPropagation()">
+    <div class="modal-title">个人中心</div>
+
+    <div class="form-group">
+      <label>昵称</label>
+      <input type="text" id="profile-nickname" placeholder="输入新昵称">
+    </div>
+    <div class="modal-btn-row">
+      <button class="btn-outline" onclick="closeProfile()">取消</button>
+      <button class="btn-primary" style="flex:1" onclick="saveNickname()">保存昵称</button>
+    </div>
+
+    <hr style="margin:20px 0;border:none;border-top:1px solid var(--border)">
+
+    <div class="modal-title" style="font-size:15px">修改密码</div>
+    <div class="form-group">
+      <label>旧密码</label>
+      <input type="password" id="profile-old-pw" placeholder="输入旧密码">
+    </div>
+    <div class="form-group">
+      <label>新密码</label>
+      <input type="password" id="profile-new-pw" placeholder="输入新密码（至少6位）">
+    </div>
+    <div class="auth-error" id="profile-error"></div>
+    <div class="modal-btn-row">
+      <button class="btn-outline" onclick="closeProfile()">取消</button>
+      <button class="btn-danger" onclick="changePassword()">修改密码</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<script>
+// ===== State =====
+let token = localStorage.getItem('xk_token') || '';
+let currentUser = null;
+let currentDate = todayKey();
+let isLoading = false;
+let allDates = [];
+
+// ===== Utils =====
+function todayKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+
+function formatDate(key) {
+  const today = todayKey();
+  if (key === today) return '今天';
+  const d = new Date(key);
+  return `${d.getMonth()+1}月${d.getDate()}日`;
+}
+
+function toast(msg, duration=2200) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), duration);
+}
+
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+}
+
+async function api(path, options={}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const resp = await fetch(path, { headers, ...options });
+  const data = await resp.json();
+  if (resp.status === 401) {
+    token = '';
+    localStorage.removeItem('xk_token');
+    showAuth();
+    toast('登录已过期，请重新登录');
+    throw new Error('auth_expired');
+  }
+  return { ok: resp.ok, status: resp.status, data };
+}
+
+// ===== Auth =====
+function switchTab(tab) {
+  const isLogin = (tab === 'login');
+  document.getElementById('tab-login').classList.toggle('active', isLogin);
+  document.getElementById('tab-register').classList.toggle('active', !isLogin);
+  document.getElementById('form-login').style.display = isLogin ? 'block' : 'none';
+  document.getElementById('form-register').style.display = isLogin ? 'none' : 'block';
+  document.getElementById('login-error').textContent = '';
+  document.getElementById('register-error').textContent = '';
+}
+
+async function doLogin() {
+  const username = document.getElementById('login-username').value.trim();
+  const password = document.getElementById('login-password').value;
+  const remember = document.getElementById('login-remember').checked;
+  const errEl = document.getElementById('login-error');
+  const btn = document.getElementById('btn-login');
+
+  if (!username || !password) { errEl.textContent = '请填写用户名和密码'; return; }
+
+  btn.disabled = true;
+  btn.textContent = '登录中…';
+  errEl.textContent = '';
+
+  try {
+    const { ok, data } = await api('/api/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password, remember }),
+    });
+    if (ok) {
+      token = data.token;
+      localStorage.setItem('xk_token', token);
+      currentUser = data.user;
+      enterApp();
+    } else {
+      errEl.textContent = data.error || '登录失败';
+    }
+  } catch(e) {
+    if (e.message !== 'auth_expired') errEl.textContent = '网络错误，请稍后重试';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '登录';
+  }
+}
+
+async function doRegister() {
+  const username = document.getElementById('reg-username').value.trim();
+  const password = document.getElementById('reg-password').value;
+  const nickname = document.getElementById('reg-nickname').value.trim();
+  const errEl = document.getElementById('register-error');
+  const btn = document.getElementById('btn-register');
+
+  if (!username || !password) { errEl.textContent = '请填写用户名和密码'; return; }
+
+  btn.disabled = true;
+  btn.textContent = '注册中…';
+  errEl.textContent = '';
+
+  try {
+    const { ok, data } = await api('/api/register', {
+      method: 'POST',
+      body: JSON.stringify({ username, password, nickname: nickname || undefined }),
+    });
+    if (ok) {
+      token = data.token;
+      localStorage.setItem('xk_token', token);
+      currentUser = data.user;
+      enterApp();
+      toast(`欢迎，${data.user.nickname}！`);
+    } else {
+      errEl.textContent = data.error || '注册失败';
+    }
+  } catch(e) {
+    if (e.message !== 'auth_expired') errEl.textContent = '网络错误，请稍后重试';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '注册';
+  }
+}
+
+function doLogout() {
+  if (!confirm('确定要退出登录吗？')) return;
+  token = '';
+  currentUser = null;
+  localStorage.removeItem('xk_token');
+  showAuth();
+}
+
+function showAuth() {
+  document.getElementById('auth-page').style.display = 'flex';
+  document.getElementById('app-page').style.display = 'none';
+}
+
+// ===== App =====
+async function enterApp() {
+  document.getElementById('auth-page').style.display = 'none';
+  document.getElementById('app-page').style.display = 'flex';
+
+  // Load profile if not yet
+  if (!currentUser) {
+    try {
+      const { ok, data } = await api('/api/profile');
+      if (ok) currentUser = data;
+    } catch(e) { return; }
+  }
+
+  document.getElementById('user-greeting').textContent = `Hi, ${currentUser.nickname}`;
+
+  currentDate = todayKey();
+  await refreshDates();
+  await loadDay(currentDate);
+}
+
+async function refreshDates() {
+  try {
+    const { ok, data } = await api('/api/dates');
+    if (!ok) return;
+    allDates = data.dates || [];
+    // Ensure today is always first
+    if (!allDates.includes(todayKey())) allDates.unshift(todayKey());
+    renderDateNav();
+  } catch(e) {}
+}
+
+function renderDateNav() {
+  const nav = document.getElementById('date-nav');
+  nav.innerHTML = '';
+  allDates.slice(0, 14).forEach(d => {
+    const chip = document.createElement('button');
+    chip.className = 'date-chip' + (d === currentDate ? ' active' : '');
+    chip.textContent = formatDate(d);
+    chip.onclick = () => switchDate(d);
+    nav.appendChild(chip);
+  });
+}
+
+async function switchDate(date) {
+  if (date === currentDate) return;
+  currentDate = date;
+  renderDateNav();
+  await loadDay(date);
+}
+
+async function loadDay(date) {
+  try {
+    const { ok, data } = await api(`/api/conversation?date=${date}`);
+    if (!ok) return;
+    renderConversation(data, date);
+  } catch(e) {}
+}
+
+function renderConversation(conv, date) {
+  const area = document.getElementById('chat-area');
+  area.innerHTML = '';
+
+  const msgs = conv.messages || [];
+  const pushed = conv.pushed;
+  const isToday = (date === todayKey());
+
+  if (msgs.length === 0 && !pushed) {
+    // Empty state
+    const es = document.createElement('div');
+    es.className = 'empty-state';
+    if (isToday) {
+      es.innerHTML = `
+        <div class="es-icon">🌅</div>
+        <h2>早安，${currentUser ? currentUser.nickname : ''}！</h2>
+        <p>今天想学点什么？<br>或者直接获取今日推送</p>
+        <button class="btn-push" id="btn-get-push" onclick="getPush()">📬 获取今日推送</button>`;
+    } else {
+      es.innerHTML = `
+        <div class="es-icon">📅</div>
+        <h2>${formatDate(date)}</h2>
+        <p>这天没有对话记录</p>`;
+    }
+    area.appendChild(es);
+    return;
+  }
+
+  // Render messages
+  msgs.forEach(msg => {
+    if (msg.role === 'system') return; // skip system messages
+    if (msg.is_push) {
+      try {
+        const push = JSON.parse(msg.content);
+        area.appendChild(renderPushCards(push));
+      } catch(e) {}
+      return;
+    }
+    if (msg.is_explore) {
+      try {
+        const explore = JSON.parse(msg.content);
+        if (explore.card) area.appendChild(renderSingleCard(explore.card, '延伸探索'));
+      } catch(e) {}
+      return;
+    }
+    area.appendChild(renderBubble(msg.role, msg.content));
+  });
+
+  // If today not yet pushed, add push button at bottom
+  if (isToday && !pushed) {
+    const row = document.createElement('div');
+    row.style.cssText = 'text-align:center;padding:8px 0';
+    row.innerHTML = `<button class="btn-push" onclick="getPush()">📬 获取今日推送</button>`;
+    area.appendChild(row);
+  }
+
+  scrollToBottom();
+}
+
+function renderBubble(role, content) {
+  const row = document.createElement('div');
+  row.className = `msg-row ${role}`;
+
+  if (role === 'assistant') {
+    const avatar = document.createElement('div');
+    avatar.className = 'msg-avatar';
+    avatar.textContent = '🤖';
+    row.appendChild(avatar);
+  }
+
+  const bubble = document.createElement('div');
+  bubble.className = 'msg-bubble';
+  bubble.innerHTML = content.replace(/\n/g, '<br>');
+  row.appendChild(bubble);
+
+  return row;
+}
+
+function renderLoadingBubble() {
+  const row = document.createElement('div');
+  row.className = 'msg-row assistant';
+  row.id = 'loading-bubble';
+
+  const avatar = document.createElement('div');
+  avatar.className = 'msg-avatar';
+  avatar.textContent = '🤖';
+  row.appendChild(avatar);
+
+  const bubble = document.createElement('div');
+  bubble.className = 'msg-bubble';
+  bubble.innerHTML = `<div class="loading-dots"><span></span><span></span><span></span></div>`;
+  row.appendChild(bubble);
+
+  return row;
+}
+
+function renderPushCards(push) {
+  const cards = push.cards || [];
+  const container = document.createElement('div');
+  container.className = 'push-container';
+
+  const header = document.createElement('div');
+  header.className = 'push-header';
+  header.innerHTML = `<p>📬 今日推送 · ${cards.length} 张知识卡片</p>`;
+  container.appendChild(header);
+
+  cards.forEach((card, i) => {
+    container.appendChild(renderSingleCard(card, `#${i+1}`));
+  });
+
+  return container;
+}
+
+function renderSingleCard(card, numLabel) {
+  const el = document.createElement('div');
+  el.className = 'kcard';
+
+  const detail = card.detail || {};
+  const related = card.related || [];
+
+  el.innerHTML = `
+    <div class="kcard-top">
+      <div class="kcard-meta">
+        <span class="kcard-category">${card.category || '知识'}</span>
+        <span class="kcard-num">${numLabel}</span>
+      </div>
+      <div class="kcard-title">${card.title || ''}</div>
+      <div class="kcard-summary">${card.summary || ''}</div>
+    </div>
+    <button class="kcard-toggle" onclick="toggleDetail(this)">展开详情 ▾</button>
+    <div class="kcard-detail">
+      ${detail.analogy ? `
+        <div class="detail-block analogy">
+          <div class="detail-icon">💡</div>
+          <div>
+            <div class="detail-label">生活类比</div>
+            <div class="detail-text">${detail.analogy}</div>
+          </div>
+        </div>` : ''}
+      ${detail.example ? `
+        <div class="detail-block example">
+          <div class="detail-icon">🔧</div>
+          <div>
+            <div class="detail-label">实际例子</div>
+            <div class="detail-text">${detail.example}</div>
+          </div>
+        </div>` : ''}
+      ${detail.deep_dive ? `
+        <div class="detail-block deep-dive">
+          <div class="detail-icon">🔍</div>
+          <div>
+            <div class="detail-label">深入理解</div>
+            <div class="detail-text">${detail.deep_dive}</div>
+          </div>
+        </div>` : ''}
+    </div>
+    ${related.length > 0 ? `
+    <div class="kcard-related">
+      <span class="related-label">延伸探索：</span>
+      ${related.map(t => `<button class="tag" onclick="explore('${t.replace(/'/g,"\\'")}')">
+        ${t}
+      </button>`).join('')}
+    </div>` : ''}
+  `;
+
+  return el;
+}
+
+function toggleDetail(btn) {
+  const detail = btn.nextElementSibling;
+  const isOpen = detail.classList.toggle('open');
+  btn.textContent = isOpen ? '收起详情 ▴' : '展开详情 ▾';
+}
+
+// ===== Push =====
+async function getPush() {
+  const btn = document.getElementById('btn-get-push') || document.querySelector('.btn-push');
+  if (btn) btn.disabled = true;
+
+  const area = document.getElementById('chat-area');
+  area.innerHTML = '';
+
+  const loadRow = renderLoadingBubble();
+  loadRow.querySelector('.msg-bubble').innerHTML =
+    `<div class="loading-dots"><span></span><span></span><span></span></div>
+     <span style="font-size:13px;color:#9ca3af;margin-left:6px">正在生成今日推送…</span>`;
+  loadRow.querySelector('.msg-bubble').style.display = 'flex';
+  loadRow.querySelector('.msg-bubble').style.alignItems = 'center';
+  area.appendChild(loadRow);
+
+  try {
+    const { ok, data } = await api('/api/push', { method: 'POST' });
+    const push = data.already_pushed ? data.push : data.push;
+    if (ok && push && push.cards) {
+      area.innerHTML = '';
+      area.appendChild(renderPushCards(push));
+      await refreshDates();
+      scrollToBottom();
+    } else {
+      area.innerHTML = '';
+      toast('推送生成失败，请稍后重试');
+    }
+  } catch(e) {
+    if (e.message !== 'auth_expired') toast('网络错误，请稍后重试');
+  }
+}
+
+// ===== Chat =====
+async function sendMessage() {
+  if (isLoading) return;
+  const input = document.getElementById('msg-input');
+  const msg = input.value.trim();
+  if (!msg) return;
+
+  // If viewing history, switch to today first
+  if (currentDate !== todayKey()) {
+    currentDate = todayKey();
+    renderDateNav();
+    await loadDay(currentDate);
+  }
+
+  input.value = '';
+  input.style.height = 'auto';
+  isLoading = true;
+  document.getElementById('btn-send').disabled = true;
+
+  // Remove empty state if present
+  const es = document.querySelector('.empty-state');
+  if (es) es.remove();
+
+  const area = document.getElementById('chat-area');
+
+  // Remove push button if present
+  const pushBtnRow = area.querySelector('.btn-push')?.parentElement;
+  if (pushBtnRow && pushBtnRow !== area) pushBtnRow.remove();
+
+  area.appendChild(renderBubble('user', msg));
+  const loading = renderLoadingBubble();
+  area.appendChild(loading);
+  scrollToBottom();
+
+  try {
+    const { ok, data } = await api('/api/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message: msg, date: currentDate }),
+    });
+
+    loading.remove();
+
+    if (ok) {
+      area.appendChild(renderBubble('assistant', data.reply));
+      if (data.related && data.related.length > 0) {
+        const relRow = document.createElement('div');
+        relRow.className = 'msg-row assistant';
+        relRow.style.paddingLeft = '42px';
+        const relInner = document.createElement('div');
+        relInner.className = 'related-row';
+        data.related.forEach(t => {
+          const btn = document.createElement('button');
+          btn.className = 'tag';
+          btn.textContent = t;
+          btn.onclick = () => explore(t);
+          relInner.appendChild(btn);
+        });
+        relRow.appendChild(relInner);
+        area.appendChild(relRow);
+      }
+      await refreshDates();
+    } else {
+      toast(data.error || '发送失败');
+    }
+  } catch(e) {
+    loading.remove();
+    if (e.message !== 'auth_expired') toast('网络错误，请稍后重试');
+  } finally {
+    isLoading = false;
+    document.getElementById('btn-send').disabled = false;
+    scrollToBottom();
+  }
+}
+
+// ===== Explore =====
+async function explore(topic) {
+  if (isLoading) return;
+
+  if (currentDate !== todayKey()) {
+    currentDate = todayKey();
+    renderDateNav();
+    await loadDay(currentDate);
+  }
+
+  isLoading = true;
+  document.getElementById('btn-send').disabled = true;
+  const area = document.getElementById('chat-area');
+
+  const infoRow = renderBubble('user', `想了解更多：${topic}`);
+  area.appendChild(infoRow);
+
+  const loading = renderLoadingBubble();
+  area.appendChild(loading);
+  scrollToBottom();
+
+  try {
+    const { ok, data } = await api(`/api/explore/${encodeURIComponent(topic)}`);
+    loading.remove();
+    if (ok && data.card) {
+      area.appendChild(renderSingleCard(data.card, '延伸'));
+      await refreshDates();
+    } else {
+      toast('延伸探索失败，请稍后重试');
+    }
+  } catch(e) {
+    loading.remove();
+    if (e.message !== 'auth_expired') toast('网络错误');
+  } finally {
+    isLoading = false;
+    document.getElementById('btn-send').disabled = false;
+    scrollToBottom();
+  }
+}
+
+// ===== Profile =====
+function openProfile() {
+  document.getElementById('profile-nickname').value = currentUser ? (currentUser.nickname || '') : '';
+  document.getElementById('profile-old-pw').value = '';
+  document.getElementById('profile-new-pw').value = '';
+  document.getElementById('profile-error').textContent = '';
+  document.getElementById('profile-modal').classList.add('open');
+}
+
+function closeProfile(e) {
+  if (!e || e.target === document.getElementById('profile-modal')) {
+    document.getElementById('profile-modal').classList.remove('open');
+  }
+}
+
+async function saveNickname() {
+  const nickname = document.getElementById('profile-nickname').value.trim();
+  if (!nickname) { toast('昵称不能为空'); return; }
+  try {
+    const { ok, data } = await api('/api/profile', {
+      method: 'PUT',
+      body: JSON.stringify({ nickname }),
+    });
+    if (ok) {
+      currentUser.nickname = nickname;
+      document.getElementById('user-greeting').textContent = `Hi, ${nickname}`;
+      toast('昵称已更新 ✓');
+      closeProfile();
+    } else {
+      toast(data.error || '更新失败');
+    }
+  } catch(e) {}
+}
+
+async function changePassword() {
+  const oldPw = document.getElementById('profile-old-pw').value;
+  const newPw = document.getElementById('profile-new-pw').value;
+  const errEl = document.getElementById('profile-error');
+
+  if (!oldPw || !newPw) { errEl.textContent = '请填写旧密码和新密码'; return; }
+
+  try {
+    const { ok, data } = await api('/api/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ old_password: oldPw, new_password: newPw }),
+    });
+    if (ok) {
+      toast('密码已修改 ✓');
+      closeProfile();
+    } else {
+      errEl.textContent = data.error || '修改失败';
+    }
+  } catch(e) {}
+}
+
+function scrollToBottom() {
+  const area = document.getElementById('chat-area');
+  requestAnimationFrame(() => {
+    area.scrollTo({ top: area.scrollHeight, behavior: 'smooth' });
+  });
+}
+
+// ===== Boot =====
+(async function init() {
+  if (token) {
+    // Validate token
+    try {
+      const { ok, data } = await api('/api/profile');
+      if (ok) {
+        currentUser = data;
+        enterApp();
+        return;
+      }
+    } catch(e) {}
+  }
+  showAuth();
+})();
+</script>
+</body>
+</html>
